@@ -8,6 +8,10 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: build-mac
+  cancel-in-progress: true
+
 jobs:
   mac:
     # several runner types in parallel: Apple-silicon runners are often queued for a long time.
@@ -40,37 +44,24 @@ jobs:
             -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0
 
       - name: Build VST3 + AU
-        run: cmake --build build --config Release --target STRATA_VST3 STRATA_AU -j4
+        run: |
+          set +e
+          mkdir -p dist
+          cmake --build build --config Release --target STRATA_VST3 STRATA_AU -j4 > dist/build-log.txt 2>&1
+          rc=$?
+          grep -E "error|Built target" dist/build-log.txt | head -60
+          exit $rc
 
       - name: Sign (ad-hoc) and package
         run: |
-          set -e
-          VERSION=$(cat VERSION)
-          ART=build/STRATA_artefacts/Release
-          ROOT=pkgroot
-          mkdir -p "$ROOT/Library/Audio/Plug-Ins/VST3" "$ROOT/Library/Audio/Plug-Ins/Components"
-          cp -R "$ART/VST3/STRATA.vst3" "$ROOT/Library/Audio/Plug-Ins/VST3/"
-          cp -R "$ART/AU/STRATA.component" "$ROOT/Library/Audio/Plug-Ins/Components/"
-          codesign --force --deep --sign - "$ROOT/Library/Audio/Plug-Ins/VST3/STRATA.vst3"
-          codesign --force --deep --sign - "$ROOT/Library/Audio/Plug-Ins/Components/STRATA.component"
-          lipo -info "$ROOT/Library/Audio/Plug-Ins/VST3/STRATA.vst3/Contents/MacOS/STRATA"
-          # never let the installer "relocate" the bundles: always overwrite the same files
-          pkgbuild --analyze --root "$ROOT" components.plist
-          COUNT=$(/usr/libexec/PlistBuddy -c "Print" components.plist | grep -c "RootRelativeBundlePath")
-          for i in $(seq 0 $((COUNT-1))); do
-            /usr/libexec/PlistBuddy -c "Set :$i:BundleIsRelocatable false" components.plist
-            /usr/libexec/PlistBuddy -c "Set :$i:BundleOverwriteAction upgrade" components.plist || true
-          done
-          chmod +x packaging/scripts/*
-          pkgbuild --root "$ROOT" --component-plist components.plist \
-            --identifier com.strataaudio.strata.pkg --version "$VERSION" \
-            --install-location / --scripts packaging/scripts STRATA-core.pkg
-          productbuild --distribution packaging/distribution.xml --package-path . \
-            --resources packaging/resources "STRATA-$VERSION.pkg"
-          mkdir -p dist && cp "STRATA-$VERSION.pkg" dist/
-          ls -la dist
+          set +e
+          bash packaging/make_pkg.sh > dist/package-log.txt 2>&1
+          rc=$?
+          tail -40 dist/package-log.txt
+          exit $rc
 
       - name: AU validation
+        if: success()
         run: |
           mkdir -p ~/Library/Audio/Plug-Ins/Components
           cp -R pkgroot/Library/Audio/Plug-Ins/Components/STRATA.component ~/Library/Audio/Plug-Ins/Components/
@@ -82,19 +73,24 @@ jobs:
           cp auval.txt dist/
 
       - name: Upload artifact
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: STRATA-installer-${{ matrix.runner }}
           path: dist/
 
-      - name: Publish to 'builds' branch (single commit, replaced every time)
+      - name: Publish to 'builds-<runner>' branch (single commit, replaced every time)
+        if: always()
         run: |
           VERSION=$(cat VERSION)
+          mkdir -p dist; [ -f dist/auval-result.txt ] || echo "BUILD=FAIL" > dist/auval-result.txt
+          tail -c 200000 dist/build-log.txt > dist/build-log-tail.txt 2>/dev/null || true
+          rm -f dist/build-log.txt
           cd dist
           git init -q
           git config user.name "strata-ci"
           git config user.email "ci@strata.local"
-          git checkout -q -b builds
+          git checkout -q -b "builds-${{ matrix.runner }}"
           git add -A
           git commit -q -m "STRATA $VERSION build from ${GITHUB_SHA::7} on ${{ matrix.runner }} $(cat auval-result.txt)"
-          git push -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" builds
+          git push -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" "builds-${{ matrix.runner }}"
