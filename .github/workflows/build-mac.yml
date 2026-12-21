@@ -1,0 +1,94 @@
+name: build-mac
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  mac:
+    runs-on: macos-14
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: JUCE (cached)
+        id: juce
+        uses: actions/cache@v4
+        with:
+          path: JUCE
+          key: juce-8.0.4
+
+      - name: Get JUCE
+        if: steps.juce.outputs.cache-hit != 'true'
+        run: git clone --depth 1 --branch 8.0.4 https://github.com/juce-framework/JUCE.git JUCE
+
+      - name: Configure
+        run: |
+          cmake -B build -G "Unix Makefiles" \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64" \
+            -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0
+
+      - name: Build VST3 + AU
+        run: cmake --build build --config Release --target STRATA_VST3 STRATA_AU -j4
+
+      - name: Sign (ad-hoc) and package
+        run: |
+          set -e
+          VERSION=$(cat VERSION)
+          ART=build/STRATA_artefacts/Release
+          ROOT=pkgroot
+          mkdir -p "$ROOT/Library/Audio/Plug-Ins/VST3" "$ROOT/Library/Audio/Plug-Ins/Components"
+          cp -R "$ART/VST3/STRATA.vst3" "$ROOT/Library/Audio/Plug-Ins/VST3/"
+          cp -R "$ART/AU/STRATA.component" "$ROOT/Library/Audio/Plug-Ins/Components/"
+          codesign --force --deep --sign - "$ROOT/Library/Audio/Plug-Ins/VST3/STRATA.vst3"
+          codesign --force --deep --sign - "$ROOT/Library/Audio/Plug-Ins/Components/STRATA.component"
+          lipo -info "$ROOT/Library/Audio/Plug-Ins/VST3/STRATA.vst3/Contents/MacOS/STRATA"
+          # never let the installer "relocate" the bundles: always overwrite the same files
+          pkgbuild --analyze --root "$ROOT" components.plist
+          COUNT=$(/usr/libexec/PlistBuddy -c "Print" components.plist | grep -c "RootRelativeBundlePath")
+          for i in $(seq 0 $((COUNT-1))); do
+            /usr/libexec/PlistBuddy -c "Set :$i:BundleIsRelocatable false" components.plist
+            /usr/libexec/PlistBuddy -c "Set :$i:BundleOverwriteAction upgrade" components.plist || true
+          done
+          chmod +x packaging/scripts/*
+          pkgbuild --root "$ROOT" --component-plist components.plist \
+            --identifier com.strataaudio.strata.pkg --version "$VERSION" \
+            --install-location / --scripts packaging/scripts STRATA-core.pkg
+          productbuild --distribution packaging/distribution.xml --package-path . \
+            --resources packaging/resources "STRATA-$VERSION.pkg"
+          mkdir -p dist && cp "STRATA-$VERSION.pkg" dist/
+          ls -la dist
+
+      - name: AU validation
+        run: |
+          mkdir -p ~/Library/Audio/Plug-Ins/Components
+          cp -R pkgroot/Library/Audio/Plug-Ins/Components/STRATA.component ~/Library/Audio/Plug-Ins/Components/
+          killall -9 AudioComponentRegistrar 2>/dev/null || true
+          sleep 2
+          auval -v aufx Strt StAu > auval.txt 2>&1 || true
+          tail -5 auval.txt
+          if grep -q "AU VALIDATION SUCCEEDED" auval.txt; then echo "AUVAL=OK" > dist/auval-result.txt; else echo "AUVAL=FAIL" > dist/auval-result.txt; fi
+          cp auval.txt dist/
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: STRATA-installer
+          path: dist/
+
+      - name: Publish to 'builds' branch (single commit, replaced every time)
+        run: |
+          VERSION=$(cat VERSION)
+          cd dist
+          git init -q
+          git config user.name "strata-ci"
+          git config user.email "ci@strata.local"
+          git checkout -q -b builds
+          git add -A
+          git commit -q -m "STRATA $VERSION build from ${GITHUB_SHA::7} $(cat auval-result.txt)"
+          git push -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" builds

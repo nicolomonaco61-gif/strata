@@ -1,0 +1,6 @@
+build/
+JUCE/
+dist/
+pkgroot/
+*.pkg
+.DS_Store
