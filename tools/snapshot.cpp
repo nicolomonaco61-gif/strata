@@ -20,6 +20,9 @@ int main(int argc, char** argv)
         }
         p->processBlock(buf, m);
     }
+    if (auto* sp = dynamic_cast<StrataProcessor*>(p.get()))
+        for (auto id : { "intona_on", "casc_on", "dadi_on" })
+            if (auto* prm = sp->apvts.getParameter(id)) prm->setValueNotifyingHost(1.f);
     std::unique_ptr<juce::AudioProcessorEditor> ed(p->createEditor());
     ed->setSize(1200, 800);
     juce::Timer::callAfterDelay(1200, [] { juce::MessageManager::getInstance()->stopDispatchLoop(); }); juce::MessageManager::getInstance()->runDispatchLoop();

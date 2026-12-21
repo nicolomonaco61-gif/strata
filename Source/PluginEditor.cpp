@@ -479,6 +479,106 @@ void TimePage::paint(Graphics&) {}
 void TimePage::tick() { spectrum.tick(); for (auto* pn : panels) pn->refresh(); }
 std::array<bool, 5> TimePage::locks() const { std::array<bool, 5> l {}; for (int i = 0; i < 5; ++i) l[(size_t) i] = panels[i]->locked(); return l; }
 
+// ================================================================== MATTER widgets
+Knob::Knob(AudioProcessorValueTreeState& st, const String& id, const String& cap, std::function<String(float)> f)
+    : caption(cap), fmt(std::move(f))
+{
+    slider.setSliderStyle(Slider::RotaryHorizontalVerticalDrag);
+    slider.setTextBoxStyle(Slider::NoTextBox, false, 0, 0);
+    slider.onValueChange = [this] { repaint(); };
+    addAndMakeVisible(slider);
+    att = std::make_unique<AudioProcessorValueTreeState::SliderAttachment>(st, id, slider);
+}
+void Knob::resized() { slider.setBounds(getLocalBounds().removeFromTop(46).withSizeKeepingCentre(46, 46)); }
+void Knob::paint(Graphics& g)
+{
+    auto r = getLocalBounds(); r.removeFromTop(48);
+    g.setColour(ui::ink); g.setFont(ui::mono(11.f));
+    g.drawText(fmt((float) slider.getValue()), r.removeFromTop(16), Justification::centred);
+    g.setColour(ui::muted); g.setFont(ui::mono(9.f));
+    g.drawText(caption, r.removeFromTop(14), Justification::centred);
+}
+
+void KeysView::paint(Graphics& g)
+{
+    const int root = (int) proc.apvts.getRawParameterValue("intona_root")->load();
+    const auto& ch = strata::chordTable()[(size_t) jlimit(0, 7, (int) proc.apvts.getRawParameterValue("intona_chord")->load())];
+    const bool black[12] = { 0,1,0,1,0,0,1,0,1,0,1,0 };
+    const float w = (float) getWidth() / 12.f;
+    for (int i = 0; i < 12; ++i)
+    {
+        auto r = Rectangle<float>(i * w, 0, w - 2.f, (float) getHeight());
+        const int pc = ((i - root) % 12 + 12) % 12;
+        g.setColour(ch[(size_t) pc] ? ui::ink : (black[i] ? Colour(0xff1A1916) : ui::ground));
+        g.fillRect(r);
+        g.setColour(i == root ? ui::amber : ui::line2);
+        g.drawRect(r, i == root ? 2.f : 1.f);
+        g.setColour(ch[(size_t) pc] ? ui::ground : ui::muted);
+        g.setFont(ui::mono(9.f));
+        g.drawText(labels::notes()[i], r.removeFromBottom(16.f).toNearestInt(), Justification::centred);
+    }
+}
+void KeysView::mouseUp(const MouseEvent& e)
+{
+    const int i = jlimit(0, 11, (int) (e.position.x / ((float) getWidth() / 12.f)));
+    if (auto* prm = proc.apvts.getParameter("intona_root")) prm->setValueNotifyingHost(prm->convertTo0to1((float) i));
+    repaint();
+}
+
+void StepGrid::paint(Graphics& g)
+{
+    const float gap = 4.f, w = ((float) getWidth() - gap * 15.f) / 16.f;
+    const int playing = proc.dadiStep.load();
+    const bool on = proc.apvts.getRawParameterValue("dadi_on")->load() > 0.5f;
+    const auto glyph = labels::dadiGlyph();
+    for (int i = 0; i < 16; ++i)
+    {
+        auto r = Rectangle<float>(i * (w + gap), 0, w, (float) getHeight() - 8.f);
+        const int op = (int) proc.apvts.getRawParameterValue("dadi_s" + String(i + 1))->load();
+        const bool locked = proc.dadiLocks[(size_t) i].load();
+        g.setColour(op == 0 ? ui::ground : ui::ink); g.fillRect(r);
+        g.setColour(locked ? ui::amber : ui::line2); g.drawRect(r, locked ? 2.f : 1.f);
+        g.setColour(op == 0 ? ui::muted : ui::ground);
+        g.setFont(ui::monoSemi(15.f));
+        g.drawText(glyph[op], r.toNearestInt(), Justification::centred);
+        if (locked) { g.setFont(ui::mono(8.f)); g.drawText("LOCK", r.removeFromBottom(16.f).toNearestInt(), Justification::centred); }
+        if (on && i == playing) { g.setColour(ui::amber); g.fillRect(r.getX(), (float) getHeight() - 4.f, w, 4.f); }
+        if ((i % 4) == 0) { g.setColour(ui::muted); g.setFont(ui::mono(8.f)); }
+    }
+}
+void StepGrid::mouseUp(const MouseEvent& e)
+{
+    const float w = (float) getWidth() / 16.f;
+    const int i = jlimit(0, 15, (int) (e.position.x / w));
+    if (e.mods.isPopupMenu() || e.mods.isAltDown() || e.mods.isCommandDown())
+        proc.dadiLocks[(size_t) i] = ! proc.dadiLocks[(size_t) i].load();
+    else if (auto* prm = proc.apvts.getParameter("dadi_s" + String(i + 1)))
+    {
+        const int cur = (int) proc.apvts.getRawParameterValue("dadi_s" + String(i + 1))->load();
+        prm->setValueNotifyingHost(prm->convertTo0to1((float) ((cur + 1) % strata::NumDadiOps)));
+    }
+    repaint();
+}
+
+// ================================================================== MATTER page
+TextButton& MatterPage::power(const String& id)
+{
+    auto* b = powers.add(new TextButton("ON"));
+    b->setClickingTogglesState(true);
+    b->getProperties().set("fs", 10.0);
+    addAndMakeVisible(b);
+    powerAtts.add(new BA(proc.apvts, id, *b));
+    powerIds.add(id);
+    b->onClick = [this] { repaint(); };
+    return *b;
+}
+
+void MatterPage::setChoice(const String& id, int v)
+{
+    if (auto* prm = proc.apvts.getParameter(id)) prm->setValueNotifyingHost(prm->convertTo0to1((float) v));
+    repaint();
+}
+
 MatterPage::MatterPage(StrataProcessor& p) : proc(p)
 {
     const char* idsL[3] = { ids::gT, ids::gN, ids::gX };
@@ -492,21 +592,110 @@ MatterPage::MatterPage(StrataProcessor& p) : proc(p)
     }
     dryBtn.setClickingTogglesState(true);
     addAndMakeVisible(dryBtn);
-    dryAtt = std::make_unique<AudioProcessorValueTreeState::ButtonAttachment>(proc.apvts, ids::transDry, dryBtn);
+    dryAtt = std::make_unique<BA>(proc.apvts, ids::transDry, dryBtn);
+
+    for (auto id : { "intona_on", "mirror_on", "casc_on", "dadi_on", "suona_on" }) power(id);
+
+    auto pctFmt = [](float v) { return String((int) std::round(v)) + "%"; };
+    auto& st = proc.apvts;
+    kStrength = std::make_unique<Knob>(st, "intona_str", "FORZA", pctFmt);
+    kPivot    = std::make_unique<Knob>(st, "mirror_pivot", "PIVOT", [](float v) { return String((int) v) + " Hz"; });
+    kMirMix   = std::make_unique<Knob>(st, "mirror_mix", "MIX", pctFmt);
+    kCascMs   = std::make_unique<Knob>(st, "casc_ms", "TEMPO", [](float v) { return String((int) v) + " ms"; });
+    kCascFb   = std::make_unique<Knob>(st, "casc_fb", "FEEDBACK", pctFmt);
+    kCascMix  = std::make_unique<Knob>(st, "casc_mix", "MIX", pctFmt);
+    kChaos    = std::make_unique<Knob>(st, "dadi_chaos", "CAOS", pctFmt);
+    kSuMix    = std::make_unique<Knob>(st, "suona_mix", "MIX", pctFmt);
+    kSuHits   = std::make_unique<Knob>(st, "suona_hits", "COLPI", pctFmt);
+    kSuBands  = std::make_unique<Knob>(st, "suona_bands", "BANDE", [](float v) { return labels::bandsN()[jlimit(0, 3, (int) std::round(v))]; });
+    for (auto* k : { kStrength.get(), kPivot.get(), kMirMix.get(), kCascMs.get(), kCascFb.get(), kCascMix.get(),
+                     kChaos.get(), kSuMix.get(), kSuHits.get(), kSuBands.get() })
+        addAndMakeVisible(k);
+
+    addAndMakeVisible(keys);
+    const auto cn = labels::chords();
+    for (int i = 0; i < cn.size(); ++i)
+    {
+        auto* c = chordChips.add(new TextButton(cn[i]));
+        c->getProperties().set("fs", 9.5);
+        c->onClick = [this, i] { setChoice("intona_chord", i); };
+        addAndMakeVisible(c);
+    }
+    for (int i = 0; i < 2; ++i)
+    {
+        auto* c = dirChips.add(new TextButton(i == 0 ? "ACUTI DOPO" : "BASSI DOPO"));
+        c->getProperties().set("fs", 9.5);
+        c->onClick = [this, i] { setChoice("casc_dir", i); };
+        addAndMakeVisible(c);
+        auto* r = rateChips.add(new TextButton(i == 0 ? "1/16" : "1/8"));
+        r->getProperties().set("fs", 9.5);
+        r->onClick = [this, i] { setChoice("dadi_rate", i); };
+        addAndMakeVisible(r);
+    }
+    addAndMakeVisible(steps);
+    diceBtn.getProperties().set("icon", "dice");
+    diceBtn.setTooltip("Rilancia gli step non bloccati");
+    diceBtn.onClick = [this] { proc.randomizeDadi(); steps.repaint(); };
+    addAndMakeVisible(diceBtn);
 }
 
 void MatterPage::resized()
 {
     layerBox = { 24, 16, 300, 648 };
-    rack = { 340, 16, 836, 648 };
     const int colW = (300 - 32 - 20) / 3;
     for (int i = 0; i < 3; ++i)
         faders[i].setBounds(layerBox.getX() + 16 + i * (colW + 10), 150, colW, 380);
     dryBtn.setBounds(layerBox.getX() + 16, 588, 268, 32);
+
+    const int x0 = 340, y0 = 16, tw = 272, th = 319;
+    tIntona = { x0, y0, tw, th };
+    tMirror = { x0 + tw + 10, y0, tw, th };
+    tCasc   = { x0 + 2 * (tw + 10), y0, tw, th };
+    tDadi   = { x0, y0 + th + 10, 2 * tw + 10, th };
+    tSuona  = { x0 + 2 * (tw + 10), y0 + th + 10, tw, th };
+    const Rectangle<int> tiles[5] = { tIntona, tMirror, tCasc, tDadi, tSuona };
+    for (int i = 0; i < 5; ++i) powers[i]->setBounds(tiles[i].getRight() - 14 - 48, tiles[i].getY() + 14, 48, 28);
+
+    auto knobRow = [](Rectangle<int> t, std::initializer_list<Knob*> ks, bool right = true)
+    {
+        auto row = t.reduced(14).removeFromBottom(80);
+        const int n = (int) ks.size();
+        int x = right ? row.getRight() - n * 72 : row.getX();
+        for (auto* k : ks) { k->setBounds(x, row.getY(), 72, 80); x += 72; }
+    };
+    // INTONA
+    keys.setBounds(tIntona.getX() + 14, tIntona.getY() + 56, tIntona.getWidth() - 28, 60);
+    for (int i = 0; i < chordChips.size(); ++i)
+        chordChips[i]->setBounds(tIntona.getX() + 14 + (i % 4) * 62, tIntona.getY() + 126 + (i / 4) * 30, 58, 26);
+    knobRow(tIntona, { kStrength.get() });
+    // SPECCHIO
+    knobRow(tMirror, { kPivot.get(), kMirMix.get() });
+    // CASCATA
+    for (int i = 0; i < 2; ++i) dirChips[i]->setBounds(tCasc.getX() + 14 + i * 96, tCasc.getY() + 160, 92, 26);
+    knobRow(tCasc, { kCascMs.get(), kCascFb.get(), kCascMix.get() });
+    // DADI
+    for (int i = 0; i < 2; ++i) rateChips[i]->setBounds(tDadi.getRight() - 14 - 48 - 8 - 44 - 8 - (2 - i) * 52, tDadi.getY() + 14, 48, 28);
+    diceBtn.setBounds(tDadi.getRight() - 14 - 48 - 8 - 44, tDadi.getY() + 14, 44, 28);
+    steps.setBounds(tDadi.getX() + 14, tDadi.getY() + 56, tDadi.getWidth() - 28, 150);
+    knobRow(tDadi, { kChaos.get() });
+    // SUONA
+    knobRow(tSuona, { kSuMix.get(), kSuHits.get(), kSuBands.get() });
+}
+
+void MatterPage::tick()
+{
+    const int chord = (int) proc.apvts.getRawParameterValue("intona_chord")->load();
+    for (int i = 0; i < chordChips.size(); ++i) chordChips[i]->setToggleState(i == chord, dontSendNotification);
+    const int dir = (int) proc.apvts.getRawParameterValue("casc_dir")->load();
+    const int rate = (int) proc.apvts.getRawParameterValue("dadi_rate")->load();
+    for (int i = 0; i < 2; ++i) { dirChips[i]->setToggleState(i == dir, dontSendNotification); rateChips[i]->setToggleState(i == rate, dontSendNotification); }
+    steps.repaint(); keys.repaint();
+    repaint(tSuona); repaint(tMirror); repaint(tCasc);
 }
 
 void MatterPage::paint(Graphics& g)
 {
+    // ---------------- layers
     g.setColour(ui::line); g.drawRect(layerBox.toFloat(), 1.f);
     auto r = layerBox.reduced(16);
     g.setColour(ui::ink); g.setFont(ui::display(30.f));
@@ -528,27 +717,106 @@ void MatterPage::paint(Graphics& g)
     }
     g.setColour(ui::line); g.fillRect(layerBox.getX() + 16, 572, 268, 1);
 
-    // module rack (v0.2)
-    struct Tile { const char* n; const char* d; int col, row, span; };
-    const Tile tiles[] = {
-        { "01 INTONA",   "Accorda il corpo del suono su una scala o un accordo, anche da MIDI.", 0, 0, 1 },
-        { "02 SPECCHIO", "Ribalta lo spettro: la cassa diventa hi-hat e viceversa.", 1, 0, 1 },
-        { "03 CASCATA",  "Delay diverso per ogni frequenza: bassi subito, acuti dopo.", 2, 0, 1 },
-        { "04 DADI",     "A ogni sedicesimo una mutazione casuale, con lucchetti per step.", 0, 1, 2 },
-        { "05 SUONA",    "La batteria suona un'altra traccia in sidechain.", 2, 1, 1 },
-    };
-    const int tw = (rack.getWidth() - 20) / 3, th = (rack.getHeight() - 10) / 2;
+    // ---------------- tiles
+    auto v = [this](const char* id) { return proc.apvts.getRawParameterValue(id)->load(); };
+    struct T { Rectangle<int> r; const char* name; const char* layers; const char* onId; };
+    const T tiles[5] = { { tIntona, "01 INTONA", "T . N", "intona_on" }, { tMirror, "02 SPECCHIO", "T . N . X", "mirror_on" },
+                         { tCasc, "03 CASCATA", "T . N", "casc_on" }, { tDadi, "04 DADI", "TUTTO", "dadi_on" },
+                         { tSuona, "05 SUONA", "SIDECHAIN", "suona_on" } };
     for (auto& t : tiles)
     {
-        auto tr = Rectangle<int>(rack.getX() + t.col * (tw + 10), rack.getY() + t.row * (th + 10), tw * t.span + 10 * (t.span - 1), th);
-        g.setColour(ui::line); g.drawRect(tr.toFloat(), 1.f);
-        auto in = tr.reduced(16);
-        g.setColour(ui::ink.withAlpha(0.45f)); g.setFont(ui::display(28.f));
-        g.drawText(t.n, in.removeFromTop(32), Justification::topLeft);
-        g.setColour(ui::muted); g.setFont(ui::mono(11.f));
-        g.drawFittedText(t.d, in.removeFromTop(48), Justification::topLeft, 3);
-        g.setColour(ui::amber); g.setFont(ui::mono(11.f));
-        g.drawText(String::fromUTF8("IN ARRIVO · v0.2"), in.removeFromBottom(16), Justification::bottomLeft);
+        const bool on = v(t.onId) > 0.5f;
+        g.setColour(on ? ui::selBg : ui::ground); g.fillRect(t.r);
+        g.setColour(on ? ui::ink : ui::line); g.drawRect(t.r.toFloat(), 1.f);
+        auto head = t.r.reduced(14).removeFromTop(28);
+        g.setColour(on ? ui::ink : ui::ink.withAlpha(0.55f)); g.setFont(ui::display(26.f));
+        g.drawText(t.name, head, Justification::centredLeft);
+        g.setColour(ui::muted); g.setFont(ui::mono(9.f));
+        const int nameW = (int) ui::display(26.f).getStringWidthFloat(t.name);
+        g.drawText(t.layers, head.withTrimmedLeft(nameW + 10), Justification::centredLeft);
+    }
+
+    // INTONA: chord name
+    {
+        const int root = (int) v("intona_root"), chord = (int) v("intona_chord");
+        auto rr = tIntona.reduced(14); rr.removeFromTop(194);
+        g.setColour(ui::ink); g.setFont(ui::monoSemi(22.f));
+        g.drawText(labels::notes()[root] + labels::chordSuffix()[chord], rr.removeFromTop(30), Justification::topLeft);
+        g.setColour(ui::muted); g.setFont(ui::mono(10.f));
+        g.drawFittedText("clic sui tasti: tonica", rr.removeFromTop(16), Justification::topLeft, 1);
+    }
+    // SPECCHIO: curve
+    {
+        auto area = Rectangle<float>((float) tMirror.getX() + 14, (float) tMirror.getY() + 56, (float) tMirror.getWidth() - 28, 96);
+        const float piv = v("mirror_pivot");
+        const float px = area.getX() + area.getWidth() * (std::log10(piv) - std::log10(20.f)) / 3.f;
+        Path a, b;
+        for (int i = 0; i <= 60; ++i)
+        {
+            const float x = area.getX() + area.getWidth() * i / 60.f;
+            const float y1 = area.getBottom() - area.getHeight() * (0.15f + 0.7f * std::exp(-std::pow((i - 12) / 14.f, 2.f)));
+            const float xm = 2 * px - x;
+            if (i == 0) { a.startNewSubPath(x, y1); b.startNewSubPath(xm, y1); } else { a.lineTo(x, y1); b.lineTo(xm, y1); }
+        }
+        Graphics::ScopedSaveState ss(g);
+        g.reduceClipRegion(area.toNearestInt());
+        const float dash[] = { 3.f, 3.f };
+        Path dashed; PathStrokeType(1.5f).createDashedStroke(dashed, a, dash, 2);
+        g.setColour(ui::muted); g.fillPath(dashed);
+        g.setColour(ui::ink); g.strokePath(b, PathStrokeType(2.f));
+        g.setColour(ui::amber); g.fillRect(px - 1.f, area.getY(), 2.f, area.getHeight());
+    }
+    {
+        auto rr = tMirror.reduced(14); rr.removeFromTop(160);
+        g.setColour(ui::ink); g.setFont(ui::monoSemi(20.f));
+        g.drawText(String((int) v("mirror_pivot")) + " Hz", rr.removeFromTop(26), Justification::topLeft);
+        g.setColour(ui::muted); g.setFont(ui::mono(10.f));
+        g.drawFittedText(String::fromUTF8("Ribalta lo spettro attorno al pivot:\ncassa ↔ hi-hat"), rr.removeFromTop(30), Justification::topLeft, 2);
+    }
+    // CASCATA: delay curve
+    {
+        auto area = Rectangle<float>((float) tCasc.getX() + 14, (float) tCasc.getY() + 56, (float) tCasc.getWidth() - 28, 92);
+        const bool high = v("casc_dir") < 0.5f;
+        const float amt = v("casc_ms") / 1000.f;
+        Path p; p.startNewSubPath(area.getX(), area.getBottom());
+        for (int i = 0; i <= 40; ++i)
+        {
+            float x = i / 40.f; const float d = std::pow(high ? x : 1.f - x, 0.8f) * amt;
+            p.lineTo(area.getX() + area.getWidth() * x, area.getBottom() - area.getHeight() * (0.04f + 0.96f * d));
+        }
+        p.lineTo(area.getRight(), area.getBottom()); p.closeSubPath();
+        g.setFillType(FillType(tileDots(), AffineTransform()));
+        g.fillPath(p);
+        g.setColour(ui::muted); g.setFont(ui::mono(10.f));
+        auto rr = tCasc.reduced(14); rr.removeFromTop(178);
+        g.drawFittedText(high ? "bassi subito, acuti dopo" : "acuti subito, bassi dopo", rr.removeFromTop(16), Justification::topLeft, 1);
+    }
+    // DADI legend
+    {
+        auto rr = tDadi.reduced(14); rr.removeFromTop(214);
+        g.setColour(ui::muted); g.setFont(ui::mono(10.f));
+        g.drawFittedText(String::fromUTF8("·  ORIGINALE   M  SPECCHIO   ↓  OTTAVA GIÙ   A  ALIENO\nF  FREEZE   R  REVERSE   S  STUTTER   K  SCHELETRO\nclic: cambia step   ·   tasto destro: blocca   ·   dado: rilancia"),
+                         rr.withTrimmedRight(90).removeFromTop(48), Justification::topLeft, 3);
+    }
+    // SUONA status
+    {
+        auto box = Rectangle<int>(tSuona.getX() + 14, tSuona.getY() + 56, tSuona.getWidth() - 28, 70);
+        g.setColour(ui::line2); g.drawRect(box, 1);
+        const bool con = proc.sidechainConnected.load();
+        const float lvl = proc.sidechainLevel.load();
+        const float db = 20.f * std::log10(lvl + 1e-6f);
+        g.setFont(ui::mono(10.f));
+        g.setColour(con ? ui::ink : ui::muted);
+        g.drawText(con ? (db > -70.f ? "SIDECHAIN  ATTIVO" : "SIDECHAIN  SILENZIO") : "SIDECHAIN  NON COLLEGATO", box.reduced(10, 8).removeFromTop(16), Justification::centredLeft);
+        auto bar = box.reduced(10, 8).removeFromBottom(14).toFloat();
+        g.setColour(ui::deep); g.fillRect(bar);
+        const float fill = jlimit(0.f, 1.f, (db + 70.f) / 70.f);
+        g.setFillType(FillType(tileDots(), AffineTransform()));
+        g.fillRect(bar.withWidth(bar.getWidth() * (con ? fill : 0.f)).toNearestInt());
+        g.setColour(ui::muted); g.setFont(ui::mono(10.f));
+        auto rr = tSuona.reduced(14); rr.removeFromTop(122);
+        g.drawFittedText("La batteria suona la traccia in sidechain.\nIn FL: Sidechain to this track, poi\nassegna l'ingresso sidechain del plugin.",
+                         rr.removeFromTop(46), Justification::topLeft, 3);
     }
 }
 
@@ -661,7 +929,7 @@ void StrataEditor::timerCallback()
     const int q = (int) proc.apvts.getRawParameterValue(ids::quality)->load();
     for (int i = 0; i < 3; ++i) quality[i].setToggleState(i == q, dontSendNotification);
     cycleBtn.setButtonText("CICLO " + labels::cycles()[(int) proc.apvts.getRawParameterValue(ids::cycle)->load()]);
-    if (page == 0) timePage.tick();
+    if (page == 0) timePage.tick(); else matterPage.tick();
     content.repaint(0, 0, 1200, 64);
     content.repaint(0, 744, 1200, 56);
 }

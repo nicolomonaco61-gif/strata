@@ -5,7 +5,8 @@ using namespace juce;
 
 StrataProcessor::StrataProcessor()
     : AudioProcessor(BusesProperties().withInput("Input", AudioChannelSet::stereo(), true)
-                                      .withOutput("Output", AudioChannelSet::stereo(), true)),
+                                      .withOutput("Output", AudioChannelSet::stereo(), true)
+                                      .withInput("Sidechain", AudioChannelSet::stereo(), false)),
       apvts(*this, nullptr, "STRATA", createLayout())
 {
     auto g = [this](const String& id) { return apvts.getRawParameterValue(id); };
@@ -21,6 +22,7 @@ StrataProcessor::StrataProcessor()
     }
     p.gT = g(ids::gT); p.gN = g(ids::gN); p.gX = g(ids::gX); p.transDry = g(ids::transDry);
     p.mix = g(ids::mix); p.out = g(ids::out);
+    for (int i = 0; i < 16; ++i) dadiParams[(size_t) i] = g("dadi_s" + String(i + 1));
     apvts.addParameterListener(ids::quality, this);
     for (auto& s : spectrum) s.store(-120.f);
 }
@@ -35,7 +37,13 @@ bool StrataProcessor::isBusesLayoutSupported(const BusesLayout& layouts) const
 {
     const auto out = layouts.getMainOutputChannelSet();
     if (out != AudioChannelSet::mono() && out != AudioChannelSet::stereo()) return false;
-    return layouts.getMainInputChannelSet() == out;
+    if (layouts.getMainInputChannelSet() != out) return false;
+    if (layouts.inputBuses.size() > 1)
+    {
+        const auto sc = layouts.getChannelSet(true, 1);
+        if (! sc.isDisabled() && sc != AudioChannelSet::mono() && sc != AudioChannelSet::stereo()) return false;
+    }
+    return true;
 }
 
 static int fftSizeForQuality(int q) { return q == 0 ? 1024 : (q == 1 ? 2048 : 4096); }
@@ -99,15 +107,38 @@ strata::Settings StrataProcessor::readSettings() const
     s.transientsDry = p.transDry->load() > 0.5f;
     const int cyc[4] = { 1, 2, 4, 8 };
     s.cycleBars = cyc[std::clamp((int) p.cycle->load(), 0, 3)];
+
+    auto v = [this](const char* id) { return apvts.getRawParameterValue(id)->load(); };
+    s.intonaOn = v("intona_on") > 0.5f; s.root = (int) v("intona_root"); s.chord = (int) v("intona_chord"); s.strength = v("intona_str") / 100.f;
+    s.mirrorOn = v("mirror_on") > 0.5f; s.pivot = v("mirror_pivot"); s.mirrorMix = v("mirror_mix") / 100.f;
+    s.cascOn = v("casc_on") > 0.5f; s.cascMs = v("casc_ms"); s.cascFb = v("casc_fb") / 100.f; s.cascMix = v("casc_mix") / 100.f; s.cascHighLate = v("casc_dir") < 0.5f;
+    s.dadiOn = v("dadi_on") > 0.5f; s.dadiRate = (int) v("dadi_rate");
+    for (int i = 0; i < 16; ++i) s.dadiOps[i] = (int) dadiParams[(size_t) i]->load();
+    s.suonaOn = v("suona_on") > 0.5f; s.suonaMix = v("suona_mix") / 100.f; s.suonaHits = v("suona_hits") / 100.f;
+    const int nb[4] = { 16, 24, 40, 64 }; s.suonaBands = nb[std::clamp((int) v("suona_bands"), 0, 3)];
     return s;
 }
 
 void StrataProcessor::processBlock(AudioBuffer<float>& buffer, MidiBuffer&)
 {
     ScopedNoDenormals noDenormals;
+    auto mainBuf = getBusBuffer(buffer, false, 0);
     const int n = buffer.getNumSamples();
-    const int nch = std::min(buffer.getNumChannels(), 2);
-    for (int c = getTotalNumInputChannels(); c < buffer.getNumChannels(); ++c) buffer.clear(c, 0, n);
+    const int nch = std::min(mainBuf.getNumChannels(), 2);
+    const float* scPtr[2] { nullptr, nullptr };
+    bool scOn = false;
+    if (getBusCount(true) > 1)
+        if (auto* bus = getBus(true, 1); bus != nullptr && bus->isEnabled())
+        {
+            auto scBuf = getBusBuffer(buffer, true, 1);
+            if (scBuf.getNumChannels() > 0)
+            {
+                scOn = true;
+                scPtr[0] = scBuf.getReadPointer(0);
+                scPtr[1] = scBuf.getReadPointer(std::min(1, scBuf.getNumChannels() - 1));
+            }
+        }
+    sidechainConnected = scOn;
 
     // ---- musical time
     double bpm = 120.0, ppq = internalPpq;
@@ -132,7 +163,7 @@ void StrataProcessor::processBlock(AudioBuffer<float>& buffer, MidiBuffer&)
     AudioBuffer<float> dryOut(nch, n);
     for (int c = 0; c < nch; ++c)
     {
-        auto* in = buffer.getReadPointer(c);
+        auto* in = mainBuf.getReadPointer(c);
         auto* d = dryDelay.getWritePointer(c);
         auto* o = dryOut.getWritePointer(c);
         int w = dryWrite;
@@ -148,7 +179,9 @@ void StrataProcessor::processBlock(AudioBuffer<float>& buffer, MidiBuffer&)
 
     // ---- wet
     for (int c = 0; c < nch; ++c)
-        engines[(size_t) c].process(buffer.getWritePointer(c), n, ppq, bpm, s);
+        engines[(size_t) c].process(mainBuf.getWritePointer(c), n, ppq, bpm, s, scPtr[c]);
+    dadiStep = engines[0].currentDadiStep();
+    sidechainLevel = scOn ? engines[0].sidechainLevel() : 0.f;
 
     // ---- mix + output
     mixSm.setTargetValue(p.mix->load() / 100.f);
@@ -158,7 +191,7 @@ void StrataProcessor::processBlock(AudioBuffer<float>& buffer, MidiBuffer&)
         const float m = mixSm.getNextValue(), g = outSm.getNextValue();
         for (int c = 0; c < nch; ++c)
         {
-            auto* o = buffer.getWritePointer(c);
+            auto* o = mainBuf.getWritePointer(c);
             o[i] = (o[i] * m + dryOut.getReadPointer(c)[i] * (1.f - m)) * g;
         }
     }
@@ -247,11 +280,25 @@ void StrataProcessor::randomizeBands(const std::array<bool, 5>& locked)
     }
 }
 
+void StrataProcessor::randomizeDadi()
+{
+    Random r;
+    const float chaos = apvts.getRawParameterValue("dadi_chaos")->load() / 100.f;
+    for (int i = 0; i < 16; ++i)
+    {
+        if (dadiLocks[(size_t) i].load()) continue;
+        const int op = r.nextFloat() < chaos ? 1 + r.nextInt(strata::NumDadiOps - 1) : 0;
+        if (auto* prm = apvts.getParameter("dadi_s" + String(i + 1))) prm->setValueNotifyingHost(prm->convertTo0to1((float) op));
+    }
+}
+
 // ------------------------------------------------------------ state
 void StrataProcessor::getStateInformation(MemoryBlock& dest)
 {
     auto state = apvts.copyState();
     state.setProperty("preset", currentPreset, nullptr);
+    String locks; for (auto& l : dadiLocks) locks << (l.load() ? "1" : "0");
+    state.setProperty("dadiLocks", locks, nullptr);
     if (auto xml = state.createXml()) copyXmlToBinary(*xml, dest);
 }
 
@@ -262,6 +309,8 @@ void StrataProcessor::setStateInformation(const void* data, int size)
         {
             auto vt = ValueTree::fromXml(*xml);
             currentPreset = (int) vt.getProperty("preset", 0);
+            const String locks = vt.getProperty("dadiLocks", "").toString();
+            for (int i = 0; i < 16; ++i) dadiLocks[(size_t) i] = locks.length() > i && locks[i] == '1';
             apvts.replaceState(vt);
         }
 }

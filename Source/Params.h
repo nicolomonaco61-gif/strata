@@ -25,6 +25,12 @@ inline juce::StringArray stutters()  { return { "1/2", "1/4", "1/8.", "1/8", "1/
 inline juce::StringArray scratches() { return { "1 BAR", "1/2", "1/4", "1/8", "1/16" }; }
 inline juce::StringArray qualities() { return { "LOW LAT", "BAL", "HQ" }; }
 inline juce::StringArray cycles()    { return { "1 BAR", "2 BAR", "4 BAR", "8 BAR" }; }
+inline juce::StringArray notes()     { return { "C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B" }; }
+inline juce::StringArray chords()    { return { "MAG", "MIN", "MIN7", "MAJ7", "5", "SUS4", "SC.MIN", "SC.MAG" }; }
+inline juce::StringArray chordSuffix() { return { "", "m", "m7", "maj7", "5", "sus4", " minore", " maggiore" }; }
+inline juce::StringArray dadiOps()   { return { "ORIGINALE", "SPECCHIO", "OTTAVA GIU", "ALIENO", "FREEZE", "REVERSE", "STUTTER", "SCHELETRO" }; }
+inline juce::StringArray dadiGlyph() { return { juce::String::fromUTF8("·"), "M", juce::String::fromUTF8("↓"), "A", "F", "R", "S", "K" }; }
+inline juce::StringArray bandsN()    { return { "16", "24", "40", "64" }; }
 }
 
 inline juce::AudioProcessorValueTreeState::ParameterLayout createLayout()
@@ -68,6 +74,35 @@ inline juce::AudioProcessorValueTreeState::ParameterLayout createLayout()
     db(ids::gN, "Rumore", 0.f);
     db(ids::gX, "Transienti", 0.f);
     l.add(std::make_unique<AudioParameterBool>(pid(ids::transDry), "Transienti dry", true));
+    // ---- MATTER modules
+    auto pct = [&](const char* id, const char* name, float def)
+    { l.add(std::make_unique<AudioParameterFloat>(pid(id), name, NormalisableRange<float>(0.f, 100.f, 0.1f), def, AudioParameterFloatAttributes().withLabel("%"))); };
+    l.add(std::make_unique<AudioParameterBool>(pid("intona_on"), "Intona on", false));
+    l.add(std::make_unique<AudioParameterChoice>(pid("intona_root"), "Intona tonica", labels::notes(), 0));
+    l.add(std::make_unique<AudioParameterChoice>(pid("intona_chord"), "Intona accordo", labels::chords(), 2));
+    pct("intona_str", "Intona forza", 100.f);
+    l.add(std::make_unique<AudioParameterBool>(pid("mirror_on"), "Specchio on", false));
+    { NormalisableRange<float> r(100.f, 4000.f, 1.f); r.setSkewForCentre(650.f);
+      l.add(std::make_unique<AudioParameterFloat>(pid("mirror_pivot"), "Specchio pivot", r, 650.f, AudioParameterFloatAttributes().withLabel("Hz"))); }
+    pct("mirror_mix", "Specchio mix", 100.f);
+    l.add(std::make_unique<AudioParameterBool>(pid("casc_on"), "Cascata on", false));
+    l.add(std::make_unique<AudioParameterFloat>(pid("casc_ms"), "Cascata tempo", NormalisableRange<float>(50.f, 1000.f, 1.f), 480.f, AudioParameterFloatAttributes().withLabel("ms")));
+    l.add(std::make_unique<AudioParameterFloat>(pid("casc_fb"), "Cascata feedback", NormalisableRange<float>(0.f, 95.f, 0.1f), 60.f, AudioParameterFloatAttributes().withLabel("%")));
+    pct("casc_mix", "Cascata mix", 100.f);
+    l.add(std::make_unique<AudioParameterChoice>(pid("casc_dir"), "Cascata direzione", StringArray { "ACUTI DOPO", "BASSI DOPO" }, 0));
+    l.add(std::make_unique<AudioParameterBool>(pid("dadi_on"), "Dadi on", false));
+    l.add(std::make_unique<AudioParameterChoice>(pid("dadi_rate"), "Dadi step", StringArray { "1/16", "1/8" }, 0));
+    pct("dadi_chaos", "Dadi caos", 40.f);
+    {
+        const int def[16] = { 0,1,0,4,2,0,5,0,3,6,0,7,1,0,6,4 };
+        for (int i = 0; i < 16; ++i)
+            l.add(std::make_unique<AudioParameterChoice>(pid("dadi_s" + String(i + 1)), "Dadi step " + String(i + 1), labels::dadiOps(), def[i]));
+    }
+    l.add(std::make_unique<AudioParameterBool>(pid("suona_on"), "Suona on", false));
+    pct("suona_mix", "Suona mix", 100.f);
+    pct("suona_hits", "Suona colpi", 50.f);
+    l.add(std::make_unique<AudioParameterChoice>(pid("suona_bands"), "Suona bande", labels::bandsN(), 2));
+
     l.add(std::make_unique<AudioParameterFloat>(pid(ids::mix), "Dry/Wet", NormalisableRange<float>(0.f, 100.f, 0.1f), 100.f, AudioParameterFloatAttributes().withLabel("%")));
     l.add(std::make_unique<AudioParameterFloat>(pid(ids::out), "Output", NormalisableRange<float>(-24.f, 12.f, 0.1f), 0.f, AudioParameterFloatAttributes().withLabel("dB")));
     return l;

@@ -44,6 +44,11 @@ public:
     std::atomic<double> hostSampleRate { 44100.0 };
     juce::StringArray presetNames() const;
     void randomizeBands(const std::array<bool, 5>& locked);
+    void randomizeDadi();
+    std::array<std::atomic<bool>, 16> dadiLocks {};
+    std::atomic<int> dadiStep { -1 };
+    std::atomic<float> sidechainLevel { 0.f };
+    std::atomic<bool> sidechainConnected { false };
 
 private:
     void parameterChanged(const juce::String& id, float) override;
@@ -71,6 +76,7 @@ private:
         std::atomic<float>* gT; std::atomic<float>* gN; std::atomic<float>* gX; std::atomic<float>* transDry;
         std::atomic<float>* mix; std::atomic<float>* out;
     } p {};
+    std::array<std::atomic<float>*, 16> dadiParams {};
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(StrataProcessor)
 };

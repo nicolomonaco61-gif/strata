@@ -33,10 +33,18 @@ int main(int argc, char** argv)
         s.band[3].mode = strata::Stutter; s.band[3].stutterIdx = 2;
         s.band[4].mode = strata::Scratch; s.band[4].scratchIdx = 2;
     }
+    else if (preset == "intona") { s.intonaOn = true; s.root = 0; s.chord = 2; }
+    else if (preset == "mirror") { s.mirrorOn = true; }
+    else if (preset == "casc")   { s.cascOn = true; }
+    else if (preset == "dadi")   { s.dadiOn = true; int ops[16] = {0,1,0,4,2,0,5,0,3,6,0,7,1,0,6,4}; for (int i = 0; i < 16; ++i) s.dadiOps[i] = ops[i]; }
+    else if (preset == "suona")  { s.suonaOn = true; }
     // "bypass": all defaults
 
     const int block = 512;
-    std::vector<float> L(frames), R(frames);
+    std::vector<float> sc;
+    if (argc > 7) { FILE* g = std::fopen(argv[7], "rb"); std::fseek(g, 0, SEEK_END); long b2 = std::ftell(g); std::fseek(g, 0, SEEK_SET); sc.resize((size_t) b2 / 4); if (std::fread(sc.data(), 4, sc.size(), g)) {} std::fclose(g); }
+    std::vector<float> L(frames), R(frames), SL(frames + 8192, 0.f), SR(frames + 8192, 0.f);
+    for (size_t i = 0; i < frames && 2 * i + 1 < sc.size(); ++i) { SL[i] = sc[2 * i]; SR[i] = sc[2 * i + 1]; }
     for (size_t i = 0; i < frames; ++i) { L[i] = in[2 * i]; R[i] = in[2 * i + 1]; }
     strata::ChannelEngine eL, eR; eL.prepare(sr, N); eR.prepare(sr, N);
     const int lat = eL.latency();
@@ -46,8 +54,8 @@ int main(int argc, char** argv)
     {
         const int n = (int) std::min<size_t>(block, L.size() - pos);
         const double ppq = pos / sr * bpm / 60.0;
-        eL.process(L.data() + pos, n, ppq, bpm, s);
-        eR.process(R.data() + pos, n, ppq, bpm, s);
+        eL.process(L.data() + pos, n, ppq, bpm, s, SL.data() + pos);
+        eR.process(R.data() + pos, n, ppq, bpm, s, SR.data() + pos);
     }
     std::vector<float> out(frames * 2);
     for (size_t i = 0; i < frames; ++i) { out[2 * i] = L[i + (size_t) lat]; out[2 * i + 1] = R[i + (size_t) lat]; }

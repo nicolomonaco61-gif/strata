@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
+#include <climits>
 
 namespace strata
 {
@@ -60,7 +61,33 @@ struct Settings
     bool  transientsDry = true;  // transients bypass the time engine
     int   cycleBars = 1;         // speed-mode cycle length
     float beatsPerBar = 4.0f;
+
+    // ---- MATTER chain: TIME -> INTONA -> SPECCHIO -> CASCATA -> DADI -> SUONA
+    bool  intonaOn = false; int root = 0; int chord = 2; float strength = 1.0f;
+    bool  mirrorOn = false; float pivot = 650.0f; float mirrorMix = 1.0f;
+    bool  cascOn = false; float cascMs = 480.0f; float cascFb = 0.6f; float cascMix = 1.0f; bool cascHighLate = true;
+    bool  dadiOn = false; int dadiOps[16] {}; int dadiRate = 0;
+    bool  suonaOn = false; float suonaMix = 1.0f; float suonaHits = 0.5f; int suonaBands = 40;
 };
+
+enum DadiOp { DOrig = 0, DMirror, DOctDown, DAlien, DFreeze, DReverse, DStutter, DSkeleton, NumDadiOps };
+
+// pitch-class sets relative to the root
+inline const std::array<std::array<int, 12>, 8>& chordTable()
+{
+    // 1 = allowed pitch class
+    static const std::array<std::array<int, 12>, 8> t {{
+        {{1,0,0,0,1,0,0,1,0,0,0,0}},   // maggiore
+        {{1,0,0,1,0,0,0,1,0,0,0,0}},   // minore
+        {{1,0,0,1,0,0,0,1,0,0,1,0}},   // min7
+        {{1,0,0,0,1,0,0,1,0,0,0,1}},   // maj7
+        {{1,0,0,0,0,0,0,1,0,0,0,0}},   // quinte
+        {{1,0,0,0,0,1,0,1,0,0,0,0}},   // sus4
+        {{1,0,1,1,0,1,0,1,1,0,1,0}},   // scala minore
+        {{1,0,1,0,1,1,0,1,0,1,0,1}},   // scala maggiore
+    }};
+    return t;
+}
 
 // ------------------------------------------------------------ tiny FFT
 class FFT
@@ -161,6 +188,17 @@ public:
         hMed.assign((size_t) K, 0.f); pMed.assign((size_t) K, 0.f);
         tmp.reserve(32);
         bandOfBin.assign((size_t) K, 0);
+        const size_t Ks = (size_t) K;
+        tn.assign(Ks, {}); tr.assign(Ks, {}); tmpC.assign(Ks, {}); tmpC2.assign(Ks, {}); Xs.assign(Ks, {});
+        tnF.assign(Ks, 0.f); trF.assign(Ks, 0.f); fTmp.assign(Ks, 0.f); fTmp2.assign(Ks, 0.f);
+        magTmp.assign(Ks, 0.f); strong.assign(Ks, 0.f); sortTmp.assign(Ks, 0.f);
+        accIntona.assign(Ks, 0.f); accMirA.assign(Ks, 0.f); accMirB.assign(Ks, 0.f); accDadi.assign(Ks, 0.f); accDadiR.assign(Ks, 0.f);
+        D = (int) std::ceil(1.05 * sr / hop) + 2;
+        cascBuf.assign((size_t) D * Ks, {});
+        R = std::max(64, (int) std::ceil(2.2 * sr / hop));
+        dHistMag.assign((size_t) R * Ks, 0.f); dHistF.assign((size_t) R * Ks, 0.f);
+        scFifo.assign((size_t) N, 0.f);
+        scBandOfBin.assign(Ks, 0);
         reset();
     }
     void reset()
@@ -170,18 +208,25 @@ public:
         std::fill(medRing.begin(), medRing.end(), 0.f); std::fill(prevPhase.begin(), prevPhase.end(), 0.f);
         std::fill(acc.begin(), acc.end(), 0.f);
         fifoPos = 0; hopCount = 0; outRead = 0; frameIndex = 0; medPos = 0;
+        std::fill(cascBuf.begin(), cascBuf.end(), std::complex<float>{}); cascW = 0;
+        std::fill(dHistMag.begin(), dHistMag.end(), 0.f); std::fill(dHistF.begin(), dHistF.end(), 0.f);
+        std::fill(scFifo.begin(), scFifo.end(), 0.f);
+        dadiStep = -1; dadiStepStart = 0; lastStepAbs = INT64_MIN; scNb = -1; scLevel = 0.f;
     }
+    int currentDadiStep() const { return dadiStep; }
+    float sidechainLevel() const { return scLevel; }
     int latency() const { return N; }
     int fftSize() const { return N; }
     int numBins() const { return K; }
     const std::vector<float>& lastMagnitudes() const { return mag; }
 
     // process n samples in place. ppqStart = musical position (beats) of sample 0
-    void process(float* io, int n, double ppqStart, double bpm, const Settings& s)
+    void process(float* io, int n, double ppqStart, double bpm, const Settings& s, const float* sc = nullptr)
     {
         const double beatsPerSample = bpm / 60.0 / sr;
         for (int i = 0; i < n; ++i)
         {
+            scFifo[(size_t) fifoPos] = sc != nullptr ? sc[i] : 0.f;
             inFifo[(size_t) fifoPos] = io[i];
             fifoPos = (fifoPos + 1) % N;
 
@@ -298,8 +343,12 @@ private:
                 acc[(size_t) k] = princarg(acc[(size_t) k] + (float) (2 * kPi * f * hop / sr));
                 y = std::polar(m, acc[(size_t) k]);
             }
-            Y[(size_t) k] = y * g + X[(size_t) k] * transGain(k);
+            tn[(size_t) k] = y * g;
+            tnF[(size_t) k] = back[b] == 0 ? ifreq[(size_t) k] : histIF[(size_t) ((frameIndex - back[b]) % H) * K + (size_t) k];
+            tr[(size_t) k] = X[(size_t) k] * transGain(k);
+            trF[(size_t) k] = ifreq[(size_t) k];
         }
+        matterChain(t, bpm, s);
 
         // ---- inverse
         for (int k = 0; k < K; ++k) buf[(size_t) k] = Y[(size_t) k];
@@ -313,6 +362,188 @@ private:
         }
         ++frameIndex;
     }
+
+
+    // ================================================================ MATTER
+    // move every bin to map(f), phase-vocoder resynthesis with its own phase accumulators
+    template <typename Map>
+    void remap(const std::complex<float>* in, const float* fin, std::complex<float>* out, float* fout, float* accum, Map map)
+    {
+        std::fill(magTmp.begin(), magTmp.end(), 0.f);
+        std::fill(strong.begin(), strong.end(), 0.f);
+        for (int k = 0; k < K; ++k) fTmp[(size_t) k] = (float) (k * sr / N);
+        for (int k = 0; k < K; ++k)
+        {
+            const float m = std::abs(in[k]);
+            if (m < 1e-9f) continue;
+            const float f = map(std::max(fin[k], 1.0f));
+            const int kn = (int) std::lround(f * N / sr);
+            if (kn <= 0 || kn >= K) continue;
+            magTmp[(size_t) kn] += m * m;
+            if (m > strong[(size_t) kn]) { strong[(size_t) kn] = m; fTmp[(size_t) kn] = f; }
+        }
+        for (int k = 0; k < K; ++k)
+        {
+            accum[k] = princarg(accum[k] + (float) (2 * kPi * fTmp[(size_t) k] * hop / sr));
+            out[k] = std::polar(std::sqrt(magTmp[(size_t) k]), accum[k]);
+            fout[k] = fTmp[(size_t) k];
+        }
+    }
+
+    static float mirrorMap(float f, float fc) { return f > 15.f ? fc * fc / f : 0.f; }
+
+    void matterChain(double t, double bpm, const Settings& s)
+    {
+        const size_t Ks = (size_t) K;
+        // ---- 01 INTONA (tonal + noise)
+        if (s.intonaOn)
+        {
+            const auto& ch = chordTable()[(size_t) std::clamp(s.chord, 0, 7)];
+            const int root = ((s.root % 12) + 12) % 12;
+            const float st = s.strength;
+            remap(tn.data(), tnF.data(), tmpC.data(), fTmp2.data(), accIntona.data(), [&](float f)
+            {
+                const float midi = 69.f + 12.f * std::log2(f / 440.f);
+                float best = 99.f;
+                const int base = (int) std::floor(midi);
+                for (int c = base - 6; c <= base + 6; ++c)
+                {
+                    const int pc = (((c - root) % 12) + 12) % 12;
+                    if (ch[(size_t) pc] && std::abs((float) c - midi) < std::abs(best)) best = (float) c - midi;
+                }
+                if (best > 50.f) return f;
+                return f * std::pow(2.f, best * st / 12.f);
+            });
+            std::copy(tmpC.begin(), tmpC.end(), tn.begin()); std::copy(fTmp2.begin(), fTmp2.end(), tnF.begin());
+        }
+        // ---- 02 SPECCHIO (all layers)
+        if (s.mirrorOn)
+        {
+            const float fc = s.pivot, mx = s.mirrorMix;
+            remap(tn.data(), tnF.data(), tmpC.data(), fTmp2.data(), accMirA.data(), [fc](float f) { return mirrorMap(f, fc); });
+            for (size_t k = 0; k < Ks; ++k) { tn[k] = tn[k] * (1.f - mx) + tmpC[k] * mx; if (mx > 0.5f) tnF[k] = fTmp2[k]; }
+            remap(tr.data(), trF.data(), tmpC.data(), fTmp2.data(), accMirB.data(), [fc](float f) { return mirrorMap(f, fc); });
+            for (size_t k = 0; k < Ks; ++k) { tr[k] = tr[k] * (1.f - mx) + tmpC[k] * mx; if (mx > 0.5f) trF[k] = fTmp2[k]; }
+        }
+        // ---- 03 CASCATA (tonal + noise): every bin its own delay, with feedback
+        if (s.cascOn)
+        {
+            const double hopMs = 1000.0 * hop / sr;
+            const int maxF = std::clamp((int) std::lround(s.cascMs / hopMs), 1, D - 2);
+            std::complex<float>* w = &cascBuf[(size_t) cascW * Ks];
+            for (int k = 0; k < K; ++k)
+            {
+                float x = (float) k / (float) (K - 1);
+                if (! s.cascHighLate) x = 1.f - x;
+                const int d = std::max(1, (int) std::lround(std::pow(x, 0.8f) * maxF));
+                const int r = (cascW - d + D) % D;
+                const std::complex<float> out = tn[(size_t) k] + s.cascFb * cascBuf[(size_t) r * Ks + (size_t) k];
+                w[k] = out;
+                tn[(size_t) k] = tn[(size_t) k] + s.cascMix * (out - tn[(size_t) k]);
+            }
+            cascW = (cascW + 1) % D;
+        }
+        // ---- merge layers
+        for (size_t k = 0; k < Ks; ++k)
+        {
+            const float a = std::abs(tn[k]), b = std::abs(tr[k]);
+            Y[k] = tn[k] + tr[k];
+            fTmp2[k] = a >= b ? tnF[k] : trF[k];
+        }
+        // ---- 04 DADI: a mutation per step
+        {
+            const int cur = (int) (frameIndex % R);
+            for (size_t k = 0; k < Ks; ++k) { dHistMag[(size_t) cur * Ks + k] = std::abs(Y[k]); dHistF[(size_t) cur * Ks + k] = fTmp2[k]; }
+            const double stepBeats = s.beatsPerBar / (s.dadiRate == 0 ? 16.0 : 8.0);
+            const int64_t stepAbs = (int64_t) std::floor(t / stepBeats);
+            if (stepAbs != lastStepAbs) { lastStepAbs = stepAbs; dadiStepStart = frameIndex; }
+            dadiStep = (int) (((stepAbs % 16) + 16) % 16);
+            if (s.dadiOn)
+            {
+                const int op = s.dadiOps[dadiStep];
+                const int64_t into = frameIndex - dadiStepStart;
+                const int stepFrames = std::max(1, (int) std::lround(stepBeats * 60.0 / bpm * sr / hop));
+                auto fromHistory = [&](int64_t idx)
+                {
+                    idx = std::clamp<int64_t>(idx, std::max<int64_t>(0, frameIndex - R + 1), frameIndex);
+                    const size_t h = (size_t) (idx % R) * Ks;
+                    for (size_t k = 0; k < Ks; ++k)
+                    {
+                        accDadiR[k] = princarg(accDadiR[k] + (float) (2 * kPi * dHistF[h + k] * hop / sr));
+                        Y[k] = std::polar(dHistMag[h + k], accDadiR[k]);
+                    }
+                };
+                switch (op)
+                {
+                    case DMirror:  remap(Y.data(), fTmp2.data(), tmpC.data(), sortTmp.data(), accDadi.data(), [](float f) { return mirrorMap(f, 650.f); }); std::copy(tmpC.begin(), tmpC.end(), Y.begin()); break;
+                    case DOctDown: remap(Y.data(), fTmp2.data(), tmpC.data(), sortTmp.data(), accDadi.data(), [](float f) { return f * 0.5f; }); std::copy(tmpC.begin(), tmpC.end(), Y.begin()); break;
+                    case DAlien:   remap(Y.data(), fTmp2.data(), tmpC.data(), sortTmp.data(), accDadi.data(), [](float f) { return f * 1.37f + 40.f; }); std::copy(tmpC.begin(), tmpC.end(), Y.begin()); break;
+                    case DFreeze:  fromHistory(dadiStepStart); break;
+                    case DReverse: fromHistory(dadiStepStart - 1 - into); break;
+                    case DStutter: fromHistory(dadiStepStart + into % std::max<int64_t>(1, stepFrames / 3)); break;
+                    case DSkeleton:
+                    {
+                        for (size_t k = 0; k < Ks; ++k) sortTmp[k] = std::abs(Y[k]);
+                        auto nth = sortTmp.begin() + (ptrdiff_t) (Ks * 97 / 100);
+                        std::nth_element(sortTmp.begin(), nth, sortTmp.end());
+                        const float thr = *nth;
+                        for (size_t k = 0; k < Ks; ++k) if (std::abs(Y[k]) < thr) Y[k] = {};
+                        break;
+                    }
+                    default: break;
+                }
+            }
+        }
+        // ---- 05 SUONA: the rhythm and band shape of this signal play the sidechain
+        {
+            for (int i = 0; i < N; ++i)
+                buf[(size_t) i] = { scFifo[(size_t) ((fifoPos + i) % N)] * win[(size_t) i], 0.f };
+            fft.transform(buf, false);
+            float lvl = 0.f;
+            for (int k = 0; k < K; ++k) { Xs[(size_t) k] = buf[(size_t) k]; lvl = std::max(lvl, std::abs(Xs[(size_t) k])); }
+            scLevel = lvl / (0.318f * N);
+            if (s.suonaOn)
+            {
+                const int nb = std::clamp(s.suonaBands, 8, 64);
+                if (nb != scNb)
+                {
+                    scNb = nb;
+                    for (int k = 0; k < K; ++k)
+                    {
+                        const double f = std::max(30.0, k * sr / N);
+                        const double pos = std::log(f / 30.0) / std::log((sr * 0.5) / 30.0);
+                        scBandOfBin[(size_t) k] = std::clamp((int) (pos * nb), 0, nb - 1);
+                    }
+                }
+                float Ed[64] {}, Es[64] {}; int cnt[64] {};
+                for (int k = 0; k < K; ++k)
+                {
+                    const int b = scBandOfBin[(size_t) k];
+                    Ed[b] += std::norm(Y[(size_t) k]); Es[b] += std::norm(Xs[(size_t) k]); ++cnt[b];
+                }
+                for (int b = 0; b < nb; ++b)
+                {
+                    const float c = (float) std::max(1, cnt[b]);
+                    Ed[b] = std::sqrt(Ed[b] / c); Es[b] = std::sqrt(Es[b] / c);
+                }
+                for (int k = 0; k < K; ++k)
+                {
+                    const int b = scBandOfBin[(size_t) k];
+                    const std::complex<float> cross = Es[b] > 1e-7f ? Xs[(size_t) k] * (Ed[b] / Es[b]) : std::complex<float>{};
+                    const std::complex<float> wet = cross + s.suonaHits * tr[(size_t) k];
+                    Y[(size_t) k] = Y[(size_t) k] * (1.f - s.suonaMix) + wet * s.suonaMix;
+                }
+            }
+        }
+    }
+
+    std::vector<std::complex<float>> tn, tr, tmpC, tmpC2, Xs, cascBuf;
+    std::vector<float> tnF, trF, fTmp, fTmp2, magTmp, strong, sortTmp;
+    std::vector<float> accIntona, accMirA, accMirB, accDadi, accDadiR, dHistMag, dHistF, scFifo;
+    std::vector<int> scBandOfBin;
+    int D = 64, cascW = 0, R = 64, dadiStep = -1, scNb = -1;
+    int64_t dadiStepStart = 0, lastStepAbs = INT64_MIN;
+    float scLevel = 0.f;
 
     float& transGain(int k) { return tgain[(size_t) k]; }
     float& tnGain(int k)    { return tng[(size_t) k]; }

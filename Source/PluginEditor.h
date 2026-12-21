@@ -101,19 +101,67 @@ private:
     juce::OwnedArray<BandPanel> panels;
 };
 
+// small knob with caption + value
+class Knob : public juce::Component
+{
+public:
+    Knob(juce::AudioProcessorValueTreeState&, const juce::String& id, const juce::String& caption,
+         std::function<juce::String(float)> fmt);
+    void resized() override;
+    void paint(juce::Graphics&) override;
+    juce::Slider slider;
+private:
+    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> att;
+    juce::String caption;
+    std::function<juce::String(float)> fmt;
+};
+
+class KeysView : public juce::Component
+{
+public:
+    explicit KeysView(StrataProcessor& p) : proc(p) {}
+    void paint(juce::Graphics&) override;
+    void mouseUp(const juce::MouseEvent&) override;
+private:
+    StrataProcessor& proc;
+};
+
+class StepGrid : public juce::Component
+{
+public:
+    explicit StepGrid(StrataProcessor& p) : proc(p) {}
+    void paint(juce::Graphics&) override;
+    void mouseUp(const juce::MouseEvent&) override;
+private:
+    StrataProcessor& proc;
+};
+
 class MatterPage : public juce::Component
 {
 public:
     explicit MatterPage(StrataProcessor&);
     void resized() override;
     void paint(juce::Graphics&) override;
+    void tick();
 private:
+    using BA = juce::AudioProcessorValueTreeState::ButtonAttachment;
+    juce::TextButton& power(const juce::String& id);
+    void setChoice(const juce::String& id, int v);
     StrataProcessor& proc;
     juce::Slider faders[3];
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> faderAtt[3];
     juce::TextButton dryBtn { "TRANSIENTI DRY" };
-    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> dryAtt;
-    juce::Rectangle<int> layerBox, rack;
+    std::unique_ptr<BA> dryAtt;
+    juce::Rectangle<int> layerBox, tIntona, tMirror, tCasc, tDadi, tSuona;
+
+    juce::OwnedArray<juce::TextButton> powers;
+    juce::OwnedArray<BA> powerAtts;
+    juce::StringArray powerIds;
+    KeysView keys { proc };
+    juce::OwnedArray<juce::TextButton> chordChips, dirChips, rateChips;
+    StepGrid steps { proc };
+    juce::TextButton diceBtn;
+    std::unique_ptr<Knob> kStrength, kPivot, kMirMix, kCascMs, kCascFb, kCascMix, kChaos, kSuMix, kSuHits, kSuBands;
 };
 
 // ------------------------------------------------------------------ editor
