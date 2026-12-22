@@ -1,10 +1,21 @@
 name: briciola-mac
 on:
   push:
+    branches: [ briciola ]
   workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: briciola-mac
+  cancel-in-progress: true
 jobs:
   mac:
-    runs-on: macos-latest
+    # Both build the same universal installer; Apple-silicon runners are often queued for long.
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ macos-15-intel, macos-latest ]
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
@@ -28,5 +39,16 @@ jobs:
           auval -v aufx Brcl NiMo
       - uses: actions/upload-artifact@v4
         with:
-          name: Briciola-mac
+          name: Briciola-${{ matrix.runner }}
           path: dist/*.pkg
+      - name: Publish installer to its own branch (one commit, replaced every time)
+        run: |
+          cd dist
+          shasum -a 256 *.pkg > SHA256.txt
+          git init -q
+          git config user.name "briciola-ci"
+          git config user.email "ci@briciola.local"
+          git checkout -q -b "briciola-build-${{ matrix.runner }}"
+          git add -A
+          git commit -q -m "Briciola build from ${GITHUB_SHA::7}"
+          git push -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" "briciola-build-${{ matrix.runner }}"
