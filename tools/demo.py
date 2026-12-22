@@ -24,9 +24,9 @@ for b in range(bars):
 mel=np.zeros(N); notes=[349.2,415.3,523.3,622.3,523.3,415.3,466.2,392]
 for k in range(bars*8):
     n=int(1.2*beat*SR); q=np.arange(n)/SR; x=filt(saw(notes[(k*3+k//8)%8],n),3500,'low'); add(mel,k/2,x*np.exp(-q*5)*env(n,.003,.02)*.35)
-for name,src,ps in [('Basso',bass,['bass-fluid','bass-hard','bass-swarm']),('Batteria',dr,['drums-random']),('Melodia',mel,['melody-drift'])]:
+for name,src,ps in [('Basso',bass,['bass-warm','bass-broken']),('Batteria',dr,['drums-warm','drums-broken']),('Melodia',mel,['melody-warm','melody-broken'])]:
     src=src/abs(src).max()*.6; st=np.stack([src,src],1).astype('f4'); st.tofile('/tmp/in.f32'); parts=[st]
     for p in ps:
         subprocess.run([exe,p,str(BPM),'/tmp/in.f32','/tmp/out.f32'],check=True); y=np.fromfile('/tmp/out.f32','f4').reshape(-1,2)
         print('  rms dB clean %.1f wet %.1f  peak %.2f'%(20*np.log10(st.std()),20*np.log10(y.std()),abs(y).max())); parts.append(y)
-    wavfile.write(f'{out}/{name}.wav',SR,(np.concatenate(parts)*32000).astype('i2'))
+    wavfile.write(f'{out}/{name}_v2.wav',SR,(np.concatenate(parts)*32000).astype('i2'))

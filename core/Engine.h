@@ -7,14 +7,15 @@ struct PointParams {
     bool on = false;
     float freq = 800, minFreq = 150, maxFreq = 8000;     // centre and movement area
     float width = 1, minWidth = 0.33f, maxWidth = 2;     // octaves
-    float voltage = 0.6f, gainDb = 24, blend = 1, contain = 0;
+    float voltage = 0.6f, gainDb = 24, blend = 1, contain = 0, crumble = 0.45f;
+    float feed = 0;                                      // 0 = burns its own range, 1 = burns the whole sound, emitted in its range
     Motion position, size; bool link = true;
 };
 struct Params {
     std::array<PointParams, 5> points;
     bool subClean = true; float subFreq = 100;
     float inputDb = 0, lowDb = 0, highDb = 0, mix = 1, outputDb = 0;
-    float shiftOct = 0, widthScale = 1, motionAmount = 1;
+    float warmth = 0.6f, shiftOct = 0, widthScale = 1, motionAmount = 1;
     uint32_t seed = 1;
 };
 class Engine {
@@ -47,10 +48,10 @@ public:
                     const auto& p = params.points[i]; if (! p.on) continue;
                     auto& q = st[c][i];
                     const double b = q.band.tick(r); r -= b;  // the next point only sees what is left
-                    float u[4]; q.os.push(float(b), u);
-                    for (auto& v : u) v = q.arc.process(v, drive[i], thr[i], p.voltage);
+                    float u[4]; q.os.push(float(b + p.feed * dry), u);
+                    for (auto& v : u) v = q.arc.process(v, tube[i]);
                     double w = q.os.pull(u);
-                    w += p.contain * (q.back.tick(w) - w);
+                    const double inside = q.back.tick(w); w += std::max(p.contain, p.feed) * (inside - w);
                     kept += (1 - p.blend) * swap(q.delay, float(b)); wet += p.blend * w;
                     if (c == 0) liveArc[i] = q.arc.alive ? 1.f : 0.f;
                 }
@@ -87,13 +88,14 @@ private:
             const double hz = std::exp2(lf[i]), oct = std::exp2(lw[i]);
             liveFreq[i] = float(hz); liveWidth[i] = float(oct);
             // music gets quieter towards the top: lift the drive so high points still ignite
-            drive[i] = db(p.gainDb) * float(std::clamp(std::sqrt(hz / 300), 0.6, 6.0)); thr[i] = Discharge::threshold(p.voltage);
+            const float drive = db(p.gainDb) * float(std::clamp(std::sqrt(hz / 300), 0.6, 6.0));
+            tube[i] = st[0][i].arc.setup(drive, p.voltage, p.crumble, params.warmth, float(hz));
             for (int c = 0; c < 2; ++c) { st[c][i].band.set(hz, oct, sr); st[c][i].back.set(hz, std::min(3.0, oct * 1.3), sr); }
         }
         first = false; }
     double sr = 48000, smooth = 0; float relK = 0, peak = 0; int di = 0; unsigned count = 0; bool first = true;
     std::array<std::array<State, 5>, 2> st;
     std::array<Lr4, 2> sub, wetHp; std::array<Svf, 2> low, high; std::array<Delay, 2> mixDry {}, lowDelay {}, resDelay {};
-    std::array<double, 5> lf {}, lw {}, tf {}, tw {}; std::array<float, 5> drive {}, thr {};
+    std::array<double, 5> lf {}, lw {}, tf {}, tw {}; std::array<Discharge::Setup, 5> tube {};
 };
 }

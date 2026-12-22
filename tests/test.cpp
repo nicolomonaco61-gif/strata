@@ -13,8 +13,15 @@ int main() {
       m.random = true; m.irregularity = 1; bool range = true, cont = true; float last = moveValue(m, 0, 5, 0);
       for (int i = 1; i < 200000; ++i) { float v = moveValue(m, i * 0.001, 5, 0); range &= std::fabs(v) <= 1; cont &= std::fabs(v - last) < 0.06f; last = v; }
       CHECK(range && cont, "random smooth is bounded and continuous"); CHECK(moveValue(m, 12.3, 5, 0) == moveValue(m, 12.3, 5, 0) && moveValue(m, 12.3, 5, 0) != moveValue(m, 12.3, 6, 0), "repeatable, seed changes it"); }
-    { auto duty = [](float volt, float a) { Discharge d; d.prepare(192000); float t = Discharge::threshold(volt); int on = 0; for (int i = 0; i < 192000; ++i) { d.process(float(a * sin(2 * kPi * 200 * i / 192000.)), 1, t, volt); on += d.arc; } return on / 192000.; };
-      CHECK(duty(0.f, 0.3f) == 0, "below threshold: silent"); double lo = duty(0.2f, 0.6f), hi = duty(1, 0.6f); CHECK(lo > 0 && lo < hi && hi > 0.85, "conduction %.2f < %.2f", lo, hi); }
+    { // strikes and output level for a 200 Hz tone, second half only
+      auto tube = [](float volt, float a, float cr, float* rms = nullptr) { Discharge d; d.prepare(192000); auto s = d.setup(1, volt, cr, 0.6f, 200); double e = 0; int on = 0; for (int i = 0; i < 192000; ++i) { float y = d.process(float(a * sin(2 * kPi * 200 * i / 192000.)), s); if (i > 96000) { e += y * y; on += d.arc; } } if (rms) *rms = float(sqrt(e / 96000)); return on / 96000.; };
+      float r; tube(0, 0.3f, 0.4f, &r); CHECK(r == 0, "below threshold: silent"); tube(0.6f, 0.3f, 0.4f, &r); CHECK(r > 0.1, "above threshold: rms %.2f", r);
+      double full = tube(0.6f, 0.5f, 0), broken = tube(0.6f, 0.5f, 0.9f); CHECK(full > 0.7 && broken < 0.4 && broken > 0.02, "arc lit: fuzz %.2f, crumbled %.2f", full, broken); }
+    { // decaying note: the arc must break up before it dies
+      Discharge d; d.prepare(192000); auto s = d.setup(4, 0.6f, 0.6f, 0.6f, 400); double on[3] {}; for (int i = 0; i < 192000; ++i) { d.process(float(0.6 * exp(-i / 13000.) * sin(2 * kPi * 400 * i / 192000.)), s); int k = i < 9600 ? 0 : i < 60000 ? 1 : 2; on[k] += d.arc / (k == 0 ? 9600. : k == 1 ? 50400. : 132000.); }
+      CHECK(on[0] > on[1] && on[1] > on[2], "decay crumbles %.2f > %.2f > %.2f", on[0], on[1], on[2]); }
+    { // edges: same note, same measure, warm tube against a hard square
+      Discharge d; d.prepare(192000); auto s = d.setup(4, 0.7f, 0.3f, 0.7f, 400); double dB[2]; for (int m = 0; m < 2; ++m) { double hi = 0, all = 0, z = 0; for (int i = 0; i < 192000; ++i) { double x = 0.5 * sin(2 * kPi * 400 * i / 192000.), y = m ? (x > 0 ? 0.5 : -0.5) : d.process(float(x), s); z += 0.23 * (y - z); if (i > 96000) { hi += (y - z) * (y - z); all += y * y; } } dB[m] = 10 * log10(hi / all); } CHECK(dB[0] < dB[1] - 6, "highs: tube %.1f dB, hard square %.1f dB", dB[0], dB[1]); }
     auto one = [](Engine& e) -> PointParams& { auto& p = e.params.points[0]; p.on = true; return p; };
     { Engine e; e.params.subClean = false; for (auto& p : e.params.points) { p.on = true; p.blend = 0; p.position.random = true; p.position.smooth = false; p.position.stepBeats = 0.125; }
       V x = sine(700, 0.4, 48000), y = run(e, x, 512); double m = 0; for (int i = 32; i < 48000; ++i) m = std::max(m, std::fabs(double(y[i] - x[i - 32]))); CHECK(m < 1e-5, "blend 0 null, max err %.1e", m); }
@@ -25,5 +32,7 @@ int main() {
       V x = sine(100, 50, 48000); x[500] = NAN; x[900] = INFINITY; y = run(e, x, 512); bool ok = true; for (float v : y) ok &= std::isfinite(v) && std::fabs(v) <= 1; CHECK(ok, "bad input stays finite");
       V r = sine(220, 0.5, 48000); y = run(e, r, 512, &r); CHECK(y == r, "mono stays mono"); }
     for (double sr : { 44100., 96000. }) { Engine a, b; for (auto* e : { &a, &b }) { auto& p = one(*e); p.position.random = true; p.position.smooth = false; } V x = sine(500, 0.4, 40000, sr), y = run(a, x, 512, nullptr, sr), z = run(b, x, 37, nullptr, sr); double m = 0, pk = 0; for (int i = 0; i < 40000; ++i) { m = std::max(m, std::fabs(double(y[i] - z[i]))); pk = std::max(pk, std::fabs(double(y[i]))); } CHECK(m < 1e-3 && pk > 0.1, "block split at %.0f: err %.1e", sr, m); }
+    { auto at2k = [&](float feed) { Engine e; auto& p = one(e); p.freq = p.minFreq = p.maxFreq = 2000; p.feed = feed; V y = run(e, sine(50, 0.4, 96000), 512); double s = 0; for (int k = 29; k < 57; ++k) s += pow(amp(y, 50 * k, 48000), 2); return 10 * log10(s + 1e-12); };
+      double a = at2k(0), b = at2k(1); CHECK(b > -40 && b > a + 10, "50 Hz burned at 2 kHz: own range %.0f dB, whole sound %.0f dB", a, b); }
     printf("%d failures\n", fails); return fails != 0;
 }
