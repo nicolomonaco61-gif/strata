@@ -345,7 +345,7 @@ private:
             }
             tn[(size_t) k] = y * g;
             tnF[(size_t) k] = back[b] == 0 ? ifreq[(size_t) k] : histIF[(size_t) ((frameIndex - back[b]) % H) * K + (size_t) k];
-            tr[(size_t) k] = X[(size_t) k] * transGain(k);
+            tr[(size_t) k] = X[(size_t) k] * transGain(k) * g;   // solo / mute also act on the hits
             trF[(size_t) k] = ifreq[(size_t) k];
         }
         matterChain(t, bpm, s);

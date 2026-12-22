@@ -92,7 +92,7 @@ strata::Settings StrataProcessor::readSettings() const
     {
         auto& bs = s.band[b];
         bs.mode = (int) p.mode[b]->load();
-        bs.speed = p.speed[b]->load();
+        bs.speed = labels::speedValues()[(size_t) jlimit(0, 12, (int) p.speed[b]->load())];
         bs.offsetEighths = (int) p.offset[b]->load();
         bs.pattern = (int) p.pattern[b]->load();
         bs.stutterIdx = (int) p.stutter[b]->load();
@@ -184,6 +184,7 @@ void StrataProcessor::processBlock(AudioBuffer<float>& buffer, MidiBuffer&)
     sidechainLevel = scOn ? engines[0].sidechainLevel() : 0.f;
 
     // ---- mix + output
+    const bool delta = apvts.getRawParameterValue("delta")->load() > 0.5f;
     mixSm.setTargetValue(p.mix->load() / 100.f);
     outSm.setTargetValue(Decibels::decibelsToGain(p.out->load()));
     for (int i = 0; i < n; ++i)
@@ -192,7 +193,8 @@ void StrataProcessor::processBlock(AudioBuffer<float>& buffer, MidiBuffer&)
         for (int c = 0; c < nch; ++c)
         {
             auto* o = mainBuf.getWritePointer(c);
-            o[i] = (o[i] * m + dryOut.getReadPointer(c)[i] * (1.f - m)) * g;
+            const float d = dryOut.getReadPointer(c)[i];
+            o[i] = (delta ? (o[i] - d) * m : (o[i] * m + d * (1.f - m))) * g;
         }
     }
 
@@ -214,49 +216,87 @@ void StrataProcessor::processBlock(AudioBuffer<float>& buffer, MidiBuffer&)
 // ------------------------------------------------------------ presets
 namespace
 {
-struct BandP { int mode; float speed; int offset; int pattern; int stutter; int scr; float depth; };
-struct Preset { const char* name; float x[4]; BandP b[5]; };
-const Preset kPresets[] = {
-    { "INIT / TRASPARENTE", { 180, 900, 3500, 9000 },
-      {{ 0, 1, 0, 0, 2, 2, 120 }, { 0, 1, 0, 0, 2, 2, 120 }, { 0, 1, 0, 0, 2, 2, 120 }, { 0, 1, 0, 0, 2, 2, 120 }, { 0, 1, 0, 0, 2, 2, 120 }} },
-    { "PRISMA 16", { 250, 1200, 4500, 12000 },
-      {{ 0, 1, 0, 0, 2, 2, 120 }, { 0, .5f, 0, 0, 2, 2, 120 }, { 0, -1, 0, 0, 2, 2, 120 }, { 0, 1.5f, 0, 0, 2, 2, 120 }, { 0, 1, 0, 0, 2, 2, 120 }} },
-    { "CASCATA ROTTA", { 180, 900, 3500, 9000 },
-      {{ 0, 1, 0, 0, 2, 2, 120 }, { 2, 1, 0, 1, 2, 2, 120 }, { 1, 1, 3, 0, 2, 2, 120 }, { 3, 1, 0, 0, 2, 2, 120 }, { 4, 1, 0, 0, 2, 2, 120 }} },
-    { "SCALINATA", { 150, 600, 2000, 6000 },
-      {{ 1, 1, 0, 0, 2, 2, 120 }, { 1, 1, 1, 0, 2, 2, 120 }, { 1, 1, 2, 0, 2, 2, 120 }, { 1, 1, 3, 0, 2, 2, 120 }, { 1, 1, 4, 0, 2, 2, 120 }} },
-    { "SLICER SPETTRALE", { 250, 1000, 3500, 9000 },
-      {{ 2, 1, 0, 0, 2, 2, 120 }, { 2, 1, 0, 1, 2, 2, 120 }, { 2, 1, 0, 2, 2, 2, 120 }, { 2, 1, 0, 3, 2, 2, 120 }, { 2, 1, 0, 4, 2, 2, 120 }} },
-    { "POLIRITMO", { 200, 800, 2500, 6000 },
-      {{ 0, 1, 0, 0, 2, 2, 120 }, { 3, 1, 0, 0, 1, 2, 120 }, { 3, 1, 0, 0, 2, 2, 120 }, { 3, 1, 0, 0, 5, 2, 120 }, { 3, 1, 0, 0, 7, 2, 120 }} },
-    { "VINILI", { 150, 700, 2500, 7000 },
-      {{ 0, 1, 0, 0, 2, 2, 120 }, { 4, 1, 0, 0, 2, 0, 250 }, { 4, 1, 0, 0, 2, 1, 180 }, { 4, 1, 0, 0, 2, 2, 120 }, { 4, 1, 0, 0, 2, 3, 80 }} },
-};
-constexpr int kNumPresets = (int) (sizeof(kPresets) / sizeof(kPresets[0]));
+struct Preset { const char* cat; const char* name; std::vector<std::pair<String, float>> v; };
+float S(float speed) { return (float) labels::speedIndexFor(speed); }
+std::vector<std::pair<String, float>> allModes(int m) { std::vector<std::pair<String, float>> r; for (int b = 1; b <= 5; ++b) r.push_back({ "b" + String(b) + "_mode", (float) m }); return r; }
+std::vector<std::pair<String, float>> join(std::vector<std::pair<String, float>> a, std::initializer_list<std::pair<String, float>> b) { a.insert(a.end(), b.begin(), b.end()); return a; }
+enum { SPD = 0, STR = 1, SLI = 2, STU = 3, SCR = 4 };
+
+const std::vector<Preset>& presets()
+{
+    static const std::vector<Preset> p = {
+        { "", "INIT / TRASPARENTE", allModes(SPD) },
+        // ------------------------------------------------ DRUMS
+        { "DRUMS", "CM7 INTONATA", join(allModes(SPD), { { "intona_on", 1 }, { "intona_root", 0 }, { "intona_chord", 2 }, { "intona_str", 100 } }) },
+        { "DRUMS", "SPECCHIO", join(allModes(SPD), { { "mirror_on", 1 }, { "mirror_pivot", 650 }, { "mirror_mix", 100 } }) },
+        { "DRUMS", "CODE IN CASCATA", join(allModes(SPD), { { "casc_on", 1 }, { "casc_ms", 480 }, { "casc_fb", 60 }, { "casc_mix", 100 } }) },
+        { "DRUMS", "DADI GLITCH", join(allModes(SPD), { { "dadi_on", 1 }, { "dadi_chaos", 40 } }) },
+        { "DRUMS", "POLIRITMO", { { "x1", 200 }, { "x2", 800 }, { "x3", 2500 }, { "x4", 6000 },
+            { "b1_mode", SPD }, { "b2_mode", STU }, { "b2_stutter", 1 }, { "b3_mode", STU }, { "b3_stutter", 2 },
+            { "b4_mode", STU }, { "b4_stutter", 5 }, { "b5_mode", STU }, { "b5_stutter", 7 } } },
+        { "DRUMS", "SCRATCH BREAK", { { "x1", 150 }, { "x2", 700 }, { "x3", 2500 }, { "x4", 7000 },
+            { "b1_mode", SPD }, { "b2_mode", SCR }, { "b2_scrRate", 2 }, { "b2_scrDepth", 200 },
+            { "b3_mode", SCR }, { "b3_scrRate", 3 }, { "b3_scrDepth", 150 }, { "b4_mode", STR }, { "b4_offset", 1 },
+            { "b5_mode", STU }, { "b5_stutter", 5 } } },
+        { "DRUMS", "SOLO CORPI", join(allModes(SPD), { { "gX", -60 }, { "casc_on", 1 }, { "casc_ms", 300 }, { "casc_fb", 45 }, { "casc_mix", 60 } }) },
+        { "DRUMS", "SOLO COLPI", join(allModes(SPD), { { "gT", -60 }, { "gN", -60 }, { "gX", 3 } }) },
+        { "DRUMS", "METALLO", join(allModes(SPD), { { "intona_on", 1 }, { "intona_chord", 6 }, { "intona_str", 100 },
+            { "mirror_on", 1 }, { "mirror_pivot", 1500 }, { "mirror_mix", 50 } }) },
+        { "DRUMS", "SUONA IL SYNTH", join(allModes(SPD), { { "suona_on", 1 }, { "suona_mix", 100 }, { "suona_hits", 50 } }) },
+        // ------------------------------------------------ MELODIE
+        { "MELODIE", "PRISMA 16", { { "x1", 250 }, { "x2", 1200 }, { "x3", 4500 }, { "x4", 12000 },
+            { "b1_mode", SPD }, { "b1_speed", S(1) }, { "b2_mode", SPD }, { "b2_speed", S(.5f) }, { "b3_mode", SPD }, { "b3_speed", S(-1) },
+            { "b4_mode", SPD }, { "b4_speed", S(1.5f) }, { "b5_mode", SPD }, { "b5_speed", S(1) } } },
+        { "MELODIE", "SCALINATA", { { "x1", 150 }, { "x2", 600 }, { "x3", 2000 }, { "x4", 6000 },
+            { "b1_mode", STR }, { "b1_offset", 0 }, { "b2_mode", STR }, { "b2_offset", 1 }, { "b3_mode", STR }, { "b3_offset", 2 },
+            { "b4_mode", STR }, { "b4_offset", 3 }, { "b5_mode", STR }, { "b5_offset", 4 } } },
+        { "MELODIE", "SLICER SPETTRALE", { { "x1", 250 }, { "x2", 1000 }, { "x3", 3500 }, { "x4", 9000 },
+            { "b1_mode", SLI }, { "b1_pattern", 0 }, { "b2_mode", SLI }, { "b2_pattern", 1 }, { "b3_mode", SLI }, { "b3_pattern", 2 },
+            { "b4_mode", SLI }, { "b4_pattern", 3 }, { "b5_mode", SLI }, { "b5_pattern", 4 } } },
+        { "MELODIE", "VINILI", { { "x1", 150 }, { "x2", 700 }, { "x3", 2500 }, { "x4", 7000 },
+            { "b1_mode", SPD }, { "b2_mode", SCR }, { "b2_scrRate", 0 }, { "b2_scrDepth", 250 }, { "b3_mode", SCR }, { "b3_scrRate", 1 }, { "b3_scrDepth", 180 },
+            { "b4_mode", SCR }, { "b4_scrRate", 2 }, { "b4_scrDepth", 120 }, { "b5_mode", SCR }, { "b5_scrRate", 3 }, { "b5_scrDepth", 80 } } },
+        { "MELODIE", "CASCATA ROTTA", { { "b1_mode", SPD }, { "b2_mode", SLI }, { "b2_pattern", 1 }, { "b3_mode", STR }, { "b3_offset", 3 },
+            { "b4_mode", STU }, { "b4_stutter", 2 }, { "b5_mode", SCR }, { "b5_scrRate", 2 } } },
+        { "MELODIE", "NUVOLA", { { "cycle", 2 }, { "gX", -60 },
+            { "b1_mode", SPD }, { "b1_speed", S(1) }, { "b2_mode", SPD }, { "b2_speed", S(.5f) }, { "b3_mode", SPD }, { "b3_speed", S(.25f) },
+            { "b4_mode", SPD }, { "b4_speed", S(0) }, { "b5_mode", SPD }, { "b5_speed", S(.25f) },
+            { "casc_on", 1 }, { "casc_ms", 700 }, { "casc_fb", 75 }, { "casc_mix", 50 } } },
+        { "MELODIE", "ALIENO", join(allModes(SPD), { { "mirror_on", 1 }, { "mirror_pivot", 1200 }, { "mirror_mix", 60 },
+            { "intona_on", 1 }, { "intona_chord", 5 }, { "intona_str", 80 } }) },
+        { "MELODIE", "ARPEGGIO SPEZZATO", { { "b1_mode", SPD }, { "b2_mode", SLI }, { "b2_pattern", 3 }, { "b3_mode", SLI }, { "b3_pattern", 2 },
+            { "b4_mode", SLI }, { "b4_pattern", 1 }, { "b5_mode", SPD },
+            { "intona_on", 1 }, { "intona_chord", 3 }, { "intona_str", 100 } } },
+        { "MELODIE", "REVERSE AIR", { { "b1_mode", SPD }, { "b2_mode", SPD }, { "b3_mode", SPD }, { "b4_mode", SPD }, { "b4_speed", S(-1) },
+            { "b5_mode", SPD }, { "b5_speed", S(-1) }, { "casc_on", 1 }, { "casc_ms", 300 }, { "casc_fb", 30 }, { "casc_mix", 40 } } },
+    };
+    return p;
+}
 }
 
-int StrataProcessor::getNumPrograms() { return kNumPresets; }
-const String StrataProcessor::getProgramName(int i) { return i >= 0 && i < kNumPresets ? String(kPresets[i].name) : String(); }
-StringArray StrataProcessor::presetNames() const { StringArray a; for (auto& pr : kPresets) a.add(pr.name); return a; }
-void StrataProcessor::setCurrentProgram(int i) { if (i >= 0 && i < kNumPresets) { currentPreset = i; applyPreset(i); } }
+int StrataProcessor::getNumPrograms() { return (int) presets().size(); }
+const String StrataProcessor::getProgramName(int i)
+{
+    if (i < 0 || i >= (int) presets().size()) return {};
+    const auto& pr = presets()[(size_t) i];
+    return String(pr.cat).isEmpty() ? String(pr.name) : String(pr.cat) + String::fromUTF8(" · ") + pr.name;
+}
+StringArray StrataProcessor::presetNames() const { StringArray a; for (int i = 0; i < (int) presets().size(); ++i) a.add(const_cast<StrataProcessor*>(this)->getProgramName(i)); return a; }
+StringArray StrataProcessor::presetCategories() const { StringArray a; for (auto& pr : presets()) a.add(pr.cat); return a; }
+void StrataProcessor::setCurrentProgram(int i) { if (i >= 0 && i < (int) presets().size()) { currentPreset = i; applyPreset(i); } }
 
 void StrataProcessor::applyPreset(int index)
 {
-    const auto& pr = kPresets[index];
-    auto set = [this](const String& id, float plain)
-    {
-        if (auto* prm = apvts.getParameter(id)) prm->setValueNotifyingHost(prm->convertTo0to1(plain));
-    };
-    for (int i = 0; i < 4; ++i) set(ids::xover(i), pr.x[i]);
-    for (int b = 0; b < 5; ++b)
-    {
-        const auto& bp = pr.b[b];
-        set(ids::band(b, "mode"), (float) bp.mode); set(ids::band(b, "speed"), bp.speed);
-        set(ids::band(b, "offset"), (float) bp.offset); set(ids::band(b, "pattern"), (float) bp.pattern);
-        set(ids::band(b, "stutter"), (float) bp.stutter); set(ids::band(b, "scrRate"), (float) bp.scr);
-        set(ids::band(b, "scrDepth"), bp.depth); set(ids::band(b, "gain"), 0.f);
-        set(ids::band(b, "mute"), 0.f); set(ids::band(b, "solo"), 0.f);
-    }
+    // everything back to default (except quality, mix, output, delta), then the preset's values
+    for (auto* prm : getParameters())
+        if (auto* rp = dynamic_cast<RangedAudioParameter*>(prm))
+        {
+            const auto id = rp->getParameterID();
+            if (id == ids::quality || id == ids::mix || id == ids::out || id == "delta") continue;
+            rp->setValueNotifyingHost(rp->getDefaultValue());
+        }
+    for (auto& kv : presets()[(size_t) index].v)
+        if (auto* prm = apvts.getParameter(kv.first)) prm->setValueNotifyingHost(prm->convertTo0to1(kv.second));
 }
 
 void StrataProcessor::randomizeBands(const std::array<bool, 5>& locked)
@@ -266,12 +306,12 @@ void StrataProcessor::randomizeBands(const std::array<bool, 5>& locked)
     {
         if (auto* prm = apvts.getParameter(id)) prm->setValueNotifyingHost(prm->convertTo0to1(plain));
     };
-    const float speeds[] = { -1.f, -0.5f, 0.5f, 0.75f, 1.5f, 2.f, 0.25f };
+    const float speeds[] = { -1.f, -0.5f, 0.5f, 0.25f, 1.5f, 2.f, -2.f };
     for (int b = 0; b < 5; ++b)
     {
         if (locked[(size_t) b]) continue;
         set(ids::band(b, "mode"), (float) r.nextInt(5));
-        set(ids::band(b, "speed"), speeds[r.nextInt(7)]);
+        set(ids::band(b, "speed"), (float) labels::speedIndexFor(speeds[r.nextInt(7)]));
         set(ids::band(b, "offset"), (float) (1 + r.nextInt(7)));
         set(ids::band(b, "pattern"), (float) r.nextInt(6));
         set(ids::band(b, "stutter"), (float) r.nextInt(8));

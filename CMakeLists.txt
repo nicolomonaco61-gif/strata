@@ -35,10 +35,10 @@ juce_add_plugin(STRATA
   AU_MAIN_TYPE kAudioUnitType_Effect)
 
 juce_add_binary_data(StrataData SOURCES
-  Resources/ArchivoCondBlack.ttf
-  Resources/ArchivoSemiCondBold.ttf
-  Resources/JBMono.ttf
-  Resources/JBMonoSemi.ttf)
+  Resources/DispBlack.ttf
+  Resources/DispItalic.ttf
+  Resources/TightBold.ttf
+  Resources/TextMed.ttf)
 
 target_sources(STRATA PRIVATE
   Source/PluginProcessor.cpp

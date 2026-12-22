@@ -2,25 +2,29 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_gui_basics/juce_gui_basics.h>
 #include "PluginProcessor.h"
+#include <map>
 
+// ============================================================ look
 namespace ui
 {
-const juce::Colour ink     { 0xffEDE6D6 };
-const juce::Colour ground  { 0xff0B0B0B };
-const juce::Colour deep    { 0xff070707 };
-const juce::Colour line    { 0xff2A2824 };
-const juce::Colour line2   { 0xff3A3731 };
-const juce::Colour muted   { 0xff9A9384 };
-const juce::Colour selBg   { 0xff141311 };
-const juce::Colour red     { 0xffFF3B1F };
-const juce::Colour amber   { 0xffFFB000 };
-const juce::Colour teal    { 0xff19C2B0 };
-const juce::Colour blue    { 0xff3D5BFF };
+const juce::Colour ink     { 0xff0A0A0A };   // black ink / ground
+const juce::Colour cream   { 0xffEFE8D8 };   // paper
+const juce::Colour dim     { 0xff8F887A };
+const juce::Colour maroon  { 0xff6E0F12 };
+const juce::Colour violet  { 0xff5A4BFF };
+const juce::Colour lilac   { 0xffD9B8F0 };
+const juce::Colour teal    { 0xff12827C };
+const juce::Colour orange  { 0xffFF7A2F };
+const juce::Colour red     { 0xffE8402A };
+const juce::Colour yellow  { 0xffF2D24B };
+const juce::Colour blue    { 0xff2F5BFF };
 
-juce::Font display(float h);   // Archivo condensed black
-juce::Font bold(float h);      // Archivo semi-condensed bold
-juce::Font mono(float h);
-juce::Font monoSemi(float h);
+juce::Font display(float h);   // Inter Tight Black
+juce::Font italic(float h);    // Inter Tight ExtraBold Italic
+juce::Font bold(float h);      // Inter Tight Bold
+juce::Font text(float h);      // Inter Medium
+juce::Colour prism(float t);   // red -> orange -> yellow -> teal -> blue -> lilac
+juce::Colour bandColour(int b);
 }
 
 class StrataLNF : public juce::LookAndFeel_V4
@@ -29,13 +33,56 @@ public:
     StrataLNF();
     void drawButtonBackground(juce::Graphics&, juce::Button&, const juce::Colour&, bool, bool) override;
     void drawButtonText(juce::Graphics&, juce::TextButton&, bool, bool) override;
-    void drawRotarySlider(juce::Graphics&, int x, int y, int w, int h, float pos, float a0, float a1, juce::Slider&) override;
-    void drawLinearSlider(juce::Graphics&, int x, int y, int w, int h, float pos, float minPos, float maxPos,
-                          juce::Slider::SliderStyle, juce::Slider&) override;
-    juce::Font getTextButtonFont(juce::TextButton&, int) override { return ui::mono(11.f); }
+    void drawRotarySlider(juce::Graphics&, int, int, int, int, float, float, float, juce::Slider&) override;
+    void drawLinearSlider(juce::Graphics&, int, int, int, int, float, float, float, juce::Slider::SliderStyle, juce::Slider&) override;
+    juce::Rectangle<int> getTooltipBounds(const juce::String&, juce::Point<int>, juce::Rectangle<int>) override;
+    void drawTooltip(juce::Graphics&, const juce::String&, int, int) override;
+    juce::Font getTextButtonFont(juce::TextButton&, int) override { return ui::bold(12.f); }
 };
 
-// ------------------------------------------------------------------ spectrum
+// ============================================================ widgets
+// eclipse knob + caption + value (on dark or on paper)
+class Knob : public juce::Component
+{
+public:
+    Knob(juce::AudioProcessorValueTreeState&, const juce::String& id, const juce::String& caption,
+         std::function<juce::String(float)> fmt, bool onPaper, const juce::String& tip);
+    void resized() override;
+    void paint(juce::Graphics&) override;
+    juce::Slider slider;
+private:
+    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> att;
+    juce::String caption;
+    std::function<juce::String(float)> fmt;
+    bool paper;
+};
+
+// a stepped value you drag up/down (or scroll); double-click = default
+class DragValue : public juce::Component, public juce::SettableTooltipClient
+{
+public:
+    DragValue(juce::AudioProcessorValueTreeState&, std::function<juce::String()> paramId, std::function<juce::String(int)> fmt);
+    void paint(juce::Graphics&) override;
+    void mouseDown(const juce::MouseEvent&) override;
+    void mouseDrag(const juce::MouseEvent&) override;
+    void mouseUp(const juce::MouseEvent&) override;
+    void mouseDoubleClick(const juce::MouseEvent&) override;
+    void mouseWheelMove(const juce::MouseEvent&, const juce::MouseWheelDetails&) override;
+    juce::Font font = ui::italic(26.f);
+    juce::Colour colour = ui::cream;
+    juce::Justification just = juce::Justification::centredLeft;
+    bool showArrows = true;
+private:
+    juce::RangedAudioParameter* param() const;
+    int current() const;
+    void setIndex(int);
+    juce::AudioProcessorValueTreeState& st;
+    std::function<juce::String()> pid;
+    std::function<juce::String(int)> fmt;
+    int startIdx = 0; float wheelAcc = 0.f; bool dragging = false;
+};
+
+// ============================================================ TIME
 class SpectrumView : public juce::Component
 {
 public:
@@ -52,42 +99,41 @@ private:
     float freqToX(float f) const;
     float xToFreq(float x) const;
     int handleAt(juce::Point<float>) const;
+    void sortedX(float* xs) const;
     StrataProcessor& proc;
     std::array<float, StrataProcessor::kSpecBins> smooth {};
-    int dragging = -1;
+    int dragging = -1, frame = 0;
     juce::Rectangle<float> plot;
-    juce::Image specImg;
-    float phase = 0.f;
+    juce::Image stip;
 };
 
-// ------------------------------------------------------------------ band panel
-class BandPanel : public juce::Component
+class BandColumn : public juce::Component
 {
 public:
-    BandPanel(StrataProcessor&, int band);
+    BandColumn(StrataProcessor&, int band);
     void paint(juce::Graphics&) override;
     void resized() override;
-    void mouseUp(const juce::MouseEvent&) override;
+    void mouseDown(const juce::MouseEvent&) override;
     void refresh();
     bool locked() const { return lockBtn.getToggleState(); }
     std::function<void(int)> onSelect;
     bool selected = false;
 private:
-    void bindKnob(int mode);
-    juce::String valueText() const;
-    juce::String hintText() const;
+    juce::String mainParam() const;
     StrataProcessor& proc;
     const int band;
     int boundMode = -1;
-    juce::OwnedArray<juce::TextButton> chips;
+    juce::OwnedArray<juce::TextButton> modes;
     juce::Slider knob;
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> knobAtt;
-    juce::TextButton muteBtn { "MUTE" }, soloBtn { "SOLO" }, lockBtn { "LOCK" };
+    DragValue value;
+    std::unique_ptr<DragValue> rate;
+    juce::TextButton muteBtn { "M" }, soloBtn { "S" }, lockBtn { "" };
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> muteAtt, soloAtt;
-    juce::Rectangle<int> mapArea, valueArea;
+    juce::Rectangle<int> mapArea;
+    juce::int64 lastHash = 0;
 };
 
-// ------------------------------------------------------------------ pages
 class TimePage : public juce::Component
 {
 public:
@@ -100,42 +146,27 @@ private:
     void select(int b);
     StrataProcessor& proc;
     SpectrumView spectrum;
-    juce::OwnedArray<BandPanel> panels;
+    juce::OwnedArray<BandColumn> columns;
+    int sel = 1;
 };
 
-// small knob with caption + value
-class Knob : public juce::Component
+// ============================================================ MATTER
+class Card : public juce::Component
 {
 public:
-    Knob(juce::AudioProcessorValueTreeState&, const juce::String& id, const juce::String& caption,
-         std::function<juce::String(float)> fmt);
-    void resized() override;
+    Card(StrataProcessor&, const juce::String& title, const juce::String& layers, const juce::String& onId, float angleDeg, int seed);
     void paint(juce::Graphics&) override;
-    juce::Slider slider;
-private:
-    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> att;
-    juce::String caption;
-    std::function<juce::String(float)> fmt;
-};
-
-class KeysView : public juce::Component
-{
-public:
-    explicit KeysView(StrataProcessor& p) : proc(p) {}
-    void paint(juce::Graphics&) override;
-    void mouseUp(const juce::MouseEvent&) override;
-private:
+    bool isOn() const;
     StrataProcessor& proc;
-};
-
-class StepGrid : public juce::Component
-{
-public:
-    explicit StepGrid(StrataProcessor& p) : proc(p) {}
-    void paint(juce::Graphics&) override;
-    void mouseUp(const juce::MouseEvent&) override;
-private:
-    StrataProcessor& proc;
+    float angle;
+protected:
+    juce::Rectangle<int> body() const { return getLocalBounds().reduced(20).withTrimmedTop(50); }
+    virtual void paintBody(juce::Graphics&) {}
+    void setChoice(const juce::String& id, int v);
+    juce::TextButton onBtn { "ON" };
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> onAtt;
+    juce::String title, layers, onId;
+    int seed;
 };
 
 class MatterPage : public juce::Component
@@ -146,27 +177,15 @@ public:
     void paint(juce::Graphics&) override;
     void tick();
 private:
-    using BA = juce::AudioProcessorValueTreeState::ButtonAttachment;
-    juce::TextButton& power(const juce::String& id);
-    void setChoice(const juce::String& id, int v);
     StrataProcessor& proc;
     juce::Slider faders[3];
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> faderAtt[3];
-    juce::TextButton dryBtn { "TRANSIENTI DRY" };
-    std::unique_ptr<BA> dryAtt;
-    juce::Rectangle<int> layerBox, tIntona, tMirror, tCasc, tDadi, tSuona;
-
-    juce::OwnedArray<juce::TextButton> powers;
-    juce::OwnedArray<BA> powerAtts;
-    juce::StringArray powerIds;
-    KeysView keys { proc };
-    juce::OwnedArray<juce::TextButton> chordChips, dirChips, rateChips;
-    StepGrid steps { proc };
-    juce::TextButton diceBtn;
-    std::unique_ptr<Knob> kStrength, kPivot, kMirMix, kCascMs, kCascFb, kCascMix, kChaos, kSuMix, kSuHits, kSuBands;
+    juce::TextButton dryBtn { "transienti dry" };
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> dryAtt;
+    juce::OwnedArray<Card> cards;
 };
 
-// ------------------------------------------------------------------ editor
+// ============================================================ editor
 class StrataEditor : public juce::AudioProcessorEditor, private juce::Timer
 {
 public:
@@ -180,23 +199,28 @@ private:
     public:
         explicit Content(StrataEditor& e) : ed(e) {}
         void paint(juce::Graphics&) override;
+        void mouseUp(const juce::MouseEvent&) override;
         StrataEditor& ed;
     };
     void timerCallback() override;
     void showPage(int);
     void stepPreset(int delta);
+    void presetMenu();
 
     StrataProcessor& proc;
     StrataLNF lnf;
     Content content { *this };
+    juce::TooltipWindow tips { &content, 600 };
     juce::TextButton timeTab { "TIME" }, matterTab { "MATTER" };
     juce::TextButton prevBtn { "<" }, nextBtn { ">" }, diceBtn { "" };
     juce::TextButton quality[3];
-    juce::TextButton cycleBtn;
-    juce::Slider mixKnob, outKnob;
-    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> mixAtt, outAtt;
+    juce::TextButton deltaBtn { "solo effetto" };
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> deltaAtt;
+    std::unique_ptr<DragValue> cycle;
+    std::unique_ptr<Knob> mixKnob, outKnob;
     TimePage timePage;
     MatterPage matterPage;
     int page = 0;
+    juce::Rectangle<int> presetArea { 474, 26, 250, 38 };
     friend class Content;
 };

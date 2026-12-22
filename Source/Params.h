@@ -1,6 +1,7 @@
 #pragma once
 #include <juce_audio_processors/juce_audio_processors.h>
 #include "StrataEngine.h"
+#include <array>
 
 namespace ids
 {
@@ -24,6 +25,21 @@ inline juce::StringArray patterns()  { return { "1-2-3-4", "1-1-3-3", "8-7-6-5",
 inline juce::StringArray stutters()  { return { "1/2", "1/4", "1/8.", "1/8", "1/8T", "1/16", "1/16T", "1/32" }; }
 inline juce::StringArray scratches() { return { "1 BAR", "1/2", "1/4", "1/8", "1/16" }; }
 inline juce::StringArray qualities() { return { "LOW LAT", "BAL", "HQ" }; }
+inline const std::array<float, 13>& speedValues()
+{ static const std::array<float, 13> v {{ -2.f, -1.5f, -1.f, -0.75f, -0.5f, -0.25f, 0.f, 0.25f, 0.5f, 0.75f, 1.f, 1.5f, 2.f }}; return v; }
+inline juce::StringArray speedLabels()
+{
+    juce::StringArray a;
+    for (auto v : speedValues()) a.add(juce::String::fromUTF8("×") + (v > 0 ? "" : "") + juce::String(v, (std::abs(v - std::round(v)) < 0.01f) ? 0 : (std::abs(v * 2 - std::round(v * 2)) < 0.01f ? 1 : 2)));
+    a.set(6, "FERMO");
+    return a;
+}
+inline int speedIndexFor(float v)
+{
+    int best = 10; float bd = 99.f;
+    for (int i = 0; i < 13; ++i) { const float d = std::abs(speedValues()[(size_t) i] - v); if (d < bd) { bd = d; best = i; } }
+    return best;
+}
 inline juce::StringArray cycles()    { return { "1 BAR", "2 BAR", "4 BAR", "8 BAR" }; }
 inline juce::StringArray notes()     { return { "C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B" }; }
 inline juce::StringArray chords()    { return { "MAG", "MIN", "MIN7", "MAJ7", "5", "SUS4", "SC.MIN", "SC.MAG" }; }
@@ -50,12 +66,12 @@ inline juce::AudioProcessorValueTreeState::ParameterLayout createLayout()
                 AudioParameterFloatAttributes().withLabel("Hz")));
     }
 
-    const int   mdef[5]  = { strata::Speed, strata::Slicer, strata::Layers, strata::Stutter, strata::Scratch };
+    const int   mdef[5]  = { strata::Speed, strata::Speed, strata::Speed, strata::Speed, strata::Speed };
     for (int b = 0; b < 5; ++b)
     {
         const String n = "B" + String(b + 1) + " ";
         l.add(std::make_unique<AudioParameterChoice>(pid(ids::band(b, "mode")), n + "Modalita", labels::modes(), mdef[b]));
-        l.add(std::make_unique<AudioParameterFloat>(pid(ids::band(b, "speed")), n + "Velocita", NormalisableRange<float>(-2.f, 2.f, 0.01f), 1.0f));
+        l.add(std::make_unique<AudioParameterChoice>(pid(ids::band(b, "speed")), n + "Velocita", labels::speedLabels(), 10));
         l.add(std::make_unique<AudioParameterInt>(pid(ids::band(b, "offset")), n + "Strati", 0, 7, 3));
         l.add(std::make_unique<AudioParameterChoice>(pid(ids::band(b, "pattern")), n + "Slicer", labels::patterns(), 1));
         l.add(std::make_unique<AudioParameterChoice>(pid(ids::band(b, "stutter")), n + "Stutter", labels::stutters(), 2));
@@ -74,6 +90,7 @@ inline juce::AudioProcessorValueTreeState::ParameterLayout createLayout()
     db(ids::gN, "Rumore", 0.f);
     db(ids::gX, "Transienti", 0.f);
     l.add(std::make_unique<AudioParameterBool>(pid(ids::transDry), "Transienti dry", true));
+    l.add(std::make_unique<AudioParameterBool>(pid("delta"), "Ascolta solo l'effetto", false));
     // ---- MATTER modules
     auto pct = [&](const char* id, const char* name, float def)
     { l.add(std::make_unique<AudioParameterFloat>(pid(id), name, NormalisableRange<float>(0.f, 100.f, 0.1f), def, AudioParameterFloatAttributes().withLabel("%"))); };

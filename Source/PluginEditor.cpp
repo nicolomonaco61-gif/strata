@@ -1,44 +1,42 @@
+// STRATA editor - "collage" look built from the moodboard:
+// liquid chrome halftone, grainy violet / flame glows, rainbow arcs, eclipse rings,
+// stipple, photocopied paper cards, ink-bleed and halftone-blur type.
 #include "PluginEditor.h"
 #include "BinaryData.h"
 
 using namespace juce;
 
-// ================================================================== fonts
+// ================================================================== fonts & colours
 namespace
 {
 Typeface::Ptr tf(const char* data, int size) { return Typeface::createSystemTypefaceFor(data, (size_t) size); }
-Typeface::Ptr tfDisplay() { static auto t = tf(BinaryData::ArchivoCondBlack_ttf, BinaryData::ArchivoCondBlack_ttfSize); return t; }
-Typeface::Ptr tfBold()    { static auto t = tf(BinaryData::ArchivoSemiCondBold_ttf, BinaryData::ArchivoSemiCondBold_ttfSize); return t; }
-Typeface::Ptr tfMono()    { static auto t = tf(BinaryData::JBMono_ttf, BinaryData::JBMono_ttfSize); return t; }
-Typeface::Ptr tfMonoS()   { static auto t = tf(BinaryData::JBMonoSemi_ttf, BinaryData::JBMonoSemi_ttfSize); return t; }
-
-Image makeDots(int w, int h, float spacing, float radius, bool fade)
-{
-    Image img(Image::ARGB, jmax(1, w), jmax(1, h), true);
-    Graphics g(img);
-    for (float y = spacing * 0.5f; y < (float) h; y += spacing)
-    {
-        const float a = fade ? jmap(y / (float) h, 1.0f, 0.18f) : 1.0f;
-        g.setColour(ui::ink.withAlpha(a));
-        for (float x = spacing * 0.5f; x < (float) w; x += spacing)
-            g.fillEllipse(x - radius, y - radius, radius * 2, radius * 2);
-    }
-    return img;
+Typeface::Ptr tfDisp()   { static auto t = tf(BinaryData::DispBlack_ttf, BinaryData::DispBlack_ttfSize); return t; }
+Typeface::Ptr tfItalic() { static auto t = tf(BinaryData::DispItalic_ttf, BinaryData::DispItalic_ttfSize); return t; }
+Typeface::Ptr tfBold()   { static auto t = tf(BinaryData::TightBold_ttf, BinaryData::TightBold_ttfSize); return t; }
+Typeface::Ptr tfText()   { static auto t = tf(BinaryData::TextMed_ttf, BinaryData::TextMed_ttfSize); return t; }
 }
 
-Image makeGrain(int w, int h)
+Font ui::display(float h) { return Font(FontOptions(tfDisp()).withHeight(h)); }
+Font ui::italic(float h)  { return Font(FontOptions(tfItalic()).withHeight(h)); }
+Font ui::bold(float h)    { return Font(FontOptions(tfBold()).withHeight(h)); }
+Font ui::text(float h)    { return Font(FontOptions(tfText()).withHeight(h)); }
+
+Colour ui::prism(float t)
 {
-    Image img(Image::ARGB, w, h, true);
-    Random r(7);
-    for (int y = 0; y < h; ++y)
-        for (int x = 0; x < w; ++x)
-            img.setPixelAt(x, y, ui::ink.withAlpha(r.nextFloat() * 0.10f));
-    return img;
+    const Colour stops[6] = { red, orange, yellow, teal, blue, lilac };
+    t = jlimit(0.f, 1.f, t) * 5.f;
+    const int i = jmin(4, (int) t);
+    return stops[i].interpolatedWith(stops[i + 1], t - (float) i);
+}
+Colour ui::bandColour(int b)
+{
+    const Colour c[5] = { orange, yellow, teal, blue, lilac };
+    return c[jlimit(0, 4, b)];
 }
 
-const Image& tileDots() { static Image i = makeDots(5, 5, 5.f, 1.25f, false); return i; }
-
-// ================================================================== procedural textures (moodboard)
+// ================================================================== procedural material
+namespace
+{
 inline float hash2(int x, int y)
 {
     uint32_t h = (uint32_t) x * 374761393u + (uint32_t) y * 668265263u;
@@ -48,7 +46,7 @@ inline float hash2(int x, int y)
 inline float vnoise(float x, float y)
 {
     const int xi = (int) std::floor(x), yi = (int) std::floor(y);
-    const float xf = x - xi, yf = y - yi;
+    const float xf = x - (float) xi, yf = y - (float) yi;
     const float u = xf * xf * (3 - 2 * xf), v = yf * yf * (3 - 2 * yf);
     const float a = hash2(xi, yi), b = hash2(xi + 1, yi), c = hash2(xi, yi + 1), d = hash2(xi + 1, yi + 1);
     return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
@@ -59,7 +57,6 @@ inline float fbm(float x, float y)
     for (int i = 0; i < 4; ++i) { s += a * vnoise(x, y); x = x * 2.03f + 17.1f; y = y * 2.03f + 3.7f; a *= 0.5f; }
     return s;
 }
-// domain-warped "liquid" field, 0..1
 inline float liquid(float x, float y)
 {
     const float qx = fbm(x, y), qy = fbm(x + 5.2f, y + 1.3f);
@@ -67,66 +64,116 @@ inline float liquid(float x, float y)
     const float ry = fbm(x + 3.5f * qx + 8.3f, y + 3.5f * qy + 2.8f);
     return fbm(x + 3.0f * rx, y + 3.0f * ry);
 }
-inline float smooth01(float e0, float e1, float x) { const float t = jlimit(0.f, 1.f, (x - e0) / (e1 - e0)); return t * t * (3 - 2 * t); }
+inline float sstep(float e0, float e1, float x) { const float t = jlimit(0.f, 1.f, (x - e0) / (e1 - e0)); return t * t * (3 - 2 * t); }
 
 inline void putPremul(Image::BitmapData& bd, int x, int y, float r, float g, float b, float a)
 {
     a = jlimit(0.f, 1.f, a);
     auto* px = (PixelARGB*) bd.getPixelPointer(x, y);
-    px->setARGB((uint8) (a * 255.f), (uint8) (jlimit(0.f, 1.f, r) * a * 255.f), (uint8) (jlimit(0.f, 1.f, g) * a * 255.f), (uint8) (jlimit(0.f, 1.f, b) * a * 255.f));
+    px->setARGB((uint8) (a * 255.f), (uint8) (jlimit(0.f, 1.f, r) * a * 255.f),
+                (uint8) (jlimit(0.f, 1.f, g) * a * 255.f), (uint8) (jlimit(0.f, 1.f, b) * a * 255.f));
 }
 
-// full-window background: grain, blurred glow blobs, liquid halftone, contour blob
+// rainbow arcs like a refraction ring
+void rainbowArc(Graphics& g, Point<float> c, float r, float a0, float a1, float spread, float alpha)
+{
+    for (int layer = 0; layer < 3; ++layer)
+    {
+        const float w = layer == 0 ? 22.f : (layer == 1 ? 9.f : 3.f);
+        const float al = alpha * (layer == 0 ? 0.10f : (layer == 1 ? 0.28f : 0.9f));
+        for (int i = 0; i < 6; ++i)
+        {
+            Path p; p.addCentredArc(c.x, c.y, r + i * spread, r + i * spread, 0, a0, a1, true);
+            g.setColour(ui::prism(i / 5.f).withAlpha(al));
+            g.strokePath(p, PathStrokeType(w));
+        }
+    }
+}
+
+// full window: grain, violet + flame glows, liquid chrome halftone, rainbow arc
 const Image& backgroundImage()
 {
     static Image img = []
     {
         const int W = 1200, H = 800;
         Image im(Image::ARGB, W, H, true);
-        // low-res liquid field for contours
-        const int lw = 300, lh = 200;
-        std::vector<float> field((size_t) (lw * lh));
-        for (int y = 0; y < lh; ++y)
-            for (int x = 0; x < lw; ++x)
-                field[(size_t) (y * lw + x)] = liquid(x / 70.f, y / 70.f);
-        auto fieldAt = [&](float px, float py)
         {
-            const float fx = jlimit(0.f, (float) lw - 1.001f, px / 4.f), fy = jlimit(0.f, (float) lh - 1.001f, py / 4.f);
-            const int x0 = (int) fx, y0 = (int) fy; const float tx = fx - x0, ty = fy - y0;
-            const float a = field[(size_t) (y0 * lw + x0)], b = field[(size_t) (y0 * lw + x0 + 1)];
-            const float c = field[(size_t) ((y0 + 1) * lw + x0)], d = field[(size_t) ((y0 + 1) * lw + x0 + 1)];
-            return (a + (b - a) * tx) * (1 - ty) + (c + (d - c) * tx) * ty;
-        };
-        Random rnd(11);
-        Image::BitmapData bd(im, Image::BitmapData::writeOnly);
-        for (int y = 0; y < H; ++y)
-            for (int x = 0; x < W; ++x)
+            Image::BitmapData bd(im, Image::BitmapData::writeOnly);
+            Random rnd(11);
+            for (int y = 0; y < H; ++y)
+                for (int x = 0; x < W; ++x)
+                {
+                    float r = 0.035f, g = 0.035f, b = 0.04f;
+                    const float n1 = 0.75f + 0.5f * rnd.nextFloat();
+                    // violet / lilac grainy glow (top right)
+                    const float dv = std::hypot((x - 1050.f) / 560.f, (y - 60.f) / 380.f);
+                    const float gv = std::exp(-dv * dv * 2.0f) * n1;
+                    const float dl = std::hypot((x - 1150.f) / 260.f, (y + 40.f) / 200.f);
+                    const float gl = std::exp(-dl * dl * 2.0f) * n1;
+                    r += gv * 0.22f + gl * 0.45f; g += gv * 0.18f + gl * 0.30f; b += gv * 0.75f + gl * 0.50f;
+                    // teal -> orange flame (bottom left)
+                    const float wob = 40.f * std::sin(y * 0.012f);
+                    const float df = std::hypot((x - 90.f - wob) / 300.f, (y - 860.f) / 330.f);
+                    const float gf = std::exp(-df * df * 2.2f) * n1;
+                    const float dt = std::hypot((x - 40.f) / 380.f, (y - 560.f) / 300.f);
+                    const float gt = std::exp(-dt * dt * 2.4f) * n1;
+                    r += gf * 0.95f + gt * 0.02f; g += gf * 0.38f + gt * 0.20f; b += gf * 0.08f + gt * 0.20f;
+                    // maroon stain (center left)
+                    const float dm = std::hypot((x - 420.f) / 420.f, (y - 520.f) / 220.f);
+                    const float gm = std::exp(-dm * dm * 2.5f);
+                    r += gm * 0.14f; g += gm * 0.02f; b += gm * 0.03f;
+                    const float n = (rnd.nextFloat() - 0.5f) * 0.10f;
+                    putPremul(bd, x, y, r + n, g + n, b + n, 1.f);
+                }
+        }
+        Graphics gr(im);
+        // liquid chrome rendered as halftone (bottom right + left edge)
+        const float sp = 6.f;
+        for (float y = sp * 0.5f; y < H; y += sp)
+            for (float x = sp * 0.5f; x < W; x += sp)
             {
-                float r = 0.039f, g = 0.039f, b = 0.039f;
-                // violet grainy glow (top right) and maroon glow (bottom left)
-                const float dv = std::hypot((x - 1020.f) / 520.f, (y - 120.f) / 340.f);
-                const float gv = std::exp(-dv * dv * 2.2f) * (0.85f + 0.3f * rnd.nextFloat());
-                r += gv * 0.20f; g += gv * 0.16f; b += gv * 0.62f;
-                const float dm = std::hypot((x - 120.f) / 520.f, (y - 760.f) / 300.f);
-                const float gm = std::exp(-dm * dm * 2.4f) * (0.85f + 0.3f * rnd.nextFloat());
-                r += gm * 0.36f; g += gm * 0.05f; b += gm * 0.05f;
-                // contour lines of the liquid field (topographic blob)
-                const float f = fieldAt((float) x, (float) y);
-                const float band = std::abs(std::fmod(f * 26.f, 1.f) - 0.5f);
-                const float mask = smooth01(0.42f, 0.62f, f);
-                const float line = (1.f - smooth01(0.0f, 0.07f, 0.5f - band)) * 0.f + smooth01(0.44f, 0.5f, band);
-                r += line * mask * 0.26f; g += line * mask * 0.25f; b += line * mask * 0.23f;
-                // film grain
-                const float n = (rnd.nextFloat() - 0.5f) * 0.05f;
-                putPremul(bd, x, y, r + n, g + n, b + n, 1.f);
+                const float m1 = std::exp(-std::pow(std::hypot((x - 1180.f) / 300.f, (y - 820.f) / 170.f), 2.f) * 2.f) * 0.8f;
+                const float m2 = std::exp(-std::pow(std::hypot((x + 40.f) / 180.f, (y - 300.f) / 320.f), 2.f) * 2.f);
+                const float mask = jmax(m1, m2);
+                if (mask < 0.03f) continue;
+                const float f = liquid(x / 240.f, y / 240.f);
+                const float bands = 0.5f + 0.5f * std::sin(f * 22.f);
+                const float tone = std::pow(bands, 2.2f) * mask;
+                const float rad = sp * 0.5f * std::sqrt(tone) * 1.05f;
+                if (rad < 0.35f) continue;
+                gr.setColour(ui::cream.withAlpha(0.55f));
+                gr.fillEllipse(x - rad, y - rad, rad * 2, rad * 2);
+            }
+        rainbowArc(gr, { 1420.f, 1300.f }, 640.f, -1.15f, -0.2f, 4.f, 0.4f);
+        rainbowArc(gr, { -200.f, -120.f }, 330.f, 1.7f, 2.9f, 3.f, 0.35f);
+        return im;
+    }();
+    return img;
+}
+
+// dark speckles for paper
+const Image& paperGrain()
+{
+    static Image img = []
+    {
+        Image im(Image::ARGB, 256, 256, true);
+        Image::BitmapData bd(im, Image::BitmapData::writeOnly);
+        Random r(5);
+        for (int y = 0; y < 256; ++y)
+            for (int x = 0; x < 256; ++x)
+            {
+                const float v = r.nextFloat();
+                const float blot = vnoise(x / 18.f, y / 18.f);
+                const float a = (v > 0.93f ? 0.35f : 0.f) + (v < 0.02f ? 0.6f : 0.f) + std::max(0.f, blot - 0.74f) * 0.35f;
+                putPremul(bd, x, y, 0.05f, 0.04f, 0.04f, a);
             }
         return im;
     }();
     return img;
 }
 
-// shared fine grain overlay (transparent)
-const Image& grainTile()
+// light speckles for dark surfaces
+const Image& darkGrain()
 {
     static Image img = []
     {
@@ -137,102 +184,186 @@ const Image& grainTile()
             for (int x = 0; x < 256; ++x)
             {
                 const float v = r.nextFloat();
-                putPremul(bd, x, y, v > 0.5f ? 0.93f : 0.f, v > 0.5f ? 0.9f : 0.f, v > 0.5f ? 0.84f : 0.f, std::abs(v - 0.5f) * 0.14f);
+                putPremul(bd, x, y, 0.94f, 0.91f, 0.85f, v > 0.5f ? (v - 0.5f) * 0.16f : 0.f);
             }
         return im;
     }();
     return img;
 }
 
-void drawGrain(Graphics& g, Rectangle<int> r, float opacity = 1.f)
+void tile(Graphics& g, const Image& im, Rectangle<int> r, float opacity)
 {
     Graphics::ScopedSaveState s(g);
     g.reduceClipRegion(r);
     g.setOpacity(opacity);
-    for (int y = r.getY(); y < r.getBottom(); y += 256)
-        for (int x = r.getX(); x < r.getRight(); x += 256)
-            g.drawImageAt(grainTile(), x, y);
+    for (int y = r.getY(); y < r.getBottom(); y += im.getHeight())
+        for (int x = r.getX(); x < r.getRight(); x += im.getWidth())
+            g.drawImageAt(im, x, y);
 }
 
-// "photocopied" text: blur + noisy threshold + chromatic offset
-Image distressedText(const String& text, const Font& font, int w, int h, float shift)
+// ---------------------------------------------------------------- ink type
+// style 0: ink bleed (photocopied letters), style 1: halftone blur ("USER" poster)
+Image inkText(const String& text, const Font& font, int w, int h, Colour col, int style, Justification just = Justification::centredLeft)
 {
-    const int S = 2;
-    Image mask(Image::SingleChannel, w * S, h * S, true);
-    {
-        Graphics g(mask);
-        g.setColour(Colours::white);
-        g.setFont(font.withHeight(font.getHeight() * S));
-        g.drawText(text, 0, 0, w * S, h * S, Justification::centredLeft, false);
-    }
-    // box blur (2 passes)
-    std::vector<float> a((size_t) (w * S * h * S)), t(a.size());
+    static std::map<String, Image> cache;
+    const String key = text + "|" + String(font.getHeight()) + "|" + font.getTypefaceName() + "|" + String(w) + "x" + String(h)
+                     + "|" + col.toString() + "|" + String(style) + "|" + String(just.getFlags());
+    if (auto it = cache.find(key); it != cache.end()) return it->second;
+
+    const int S = 2, W = w * S, H = h * S;
+    Image mask(Image::SingleChannel, W, H, true);
+    { Graphics g(mask); g.setColour(Colours::white); g.setFont(font.withHeight(font.getHeight() * S)); g.drawText(text, 0, 0, W, H, just, false); }
+    std::vector<float> a((size_t) (W * H)), t(a.size());
     { Image::BitmapData bd(mask, Image::BitmapData::readOnly);
-      for (int y = 0; y < h * S; ++y) for (int x = 0; x < w * S; ++x) a[(size_t) (y * w * S + x)] = *bd.getPixelPointer(x, y) / 255.f; }
-    const int W = w * S, H = h * S, rad = 2;
-    for (int pass = 0; pass < 2; ++pass)
+      for (int y = 0; y < H; ++y) for (int x = 0; x < W; ++x) a[(size_t) (y * W + x)] = *bd.getPixelPointer(x, y) / 255.f; }
+    const int rad = style == 0 ? 2 : 9;
+    for (int pass = 0; pass < (style == 0 ? 1 : 3); ++pass)
     {
-        for (int y = 0; y < H; ++y) for (int x = 0; x < W; ++x)
-        { float s = 0; int c = 0; for (int k = -rad; k <= rad; ++k) { const int xx = x + k; if (xx >= 0 && xx < W) { s += a[(size_t) (y * W + xx)]; ++c; } } t[(size_t) (y * W + x)] = s / c; }
-        for (int y = 0; y < H; ++y) for (int x = 0; x < W; ++x)
-        { float s = 0; int c = 0; for (int k = -rad; k <= rad; ++k) { const int yy = y + k; if (yy >= 0 && yy < H) { s += t[(size_t) (yy * W + x)]; ++c; } } a[(size_t) (y * W + x)] = s / c; }
+        for (int y = 0; y < H; ++y) { float s = 0; int c = 0;
+            for (int x = -rad; x < W + rad; ++x)
+            {
+                if (x + rad < W) { s += a[(size_t) (y * W + x + rad)]; ++c; }
+                if (x - rad - 1 >= 0) { s -= a[(size_t) (y * W + x - rad - 1)]; --c; }
+                if (x >= 0 && x < W) t[(size_t) (y * W + x)] = s / (float) jmax(1, c);
+            } }
+        for (int x = 0; x < W; ++x) { float s = 0; int c = 0;
+            for (int y = -rad; y < H + rad; ++y)
+            {
+                if (y + rad < H) { s += t[(size_t) ((y + rad) * W + x)]; ++c; }
+                if (y - rad - 1 >= 0) { s -= t[(size_t) ((y - rad - 1) * W + x)]; --c; }
+                if (y >= 0 && y < H) a[(size_t) (y * W + x)] = s / (float) jmax(1, c);
+            } }
     }
-    auto sample = [&](int x, int y) { return (x < 0 || x >= W || y < 0 || y >= H) ? 0.f : a[(size_t) (y * W + x)]; };
     Image out(Image::ARGB, W, H, true);
-    Image::BitmapData bd(out, Image::BitmapData::writeOnly);
-    const int sh = (int) (shift * S);
-    for (int y = 0; y < H; ++y)
-        for (int x = 0; x < W; ++x)
-        {
-            const float n = (hash2(x / 2, y / 2) - 0.5f) * 0.32f + (vnoise(x / 9.f, y / 9.f) - 0.5f) * 0.25f;
-            auto th = [&](float v) { return smooth01(0.40f + n, 0.56f + n, v); };
-            const float rC = th(sample(x + sh, y)), gC = th(sample(x, y)), bC = th(sample(x - sh, y));
-            const float al = std::max({ rC, gC, bC });
-            if (al <= 0.001f) continue;
-            putPremul(bd, x, y, std::max(gC * 0.93f, rC), gC * 0.90f, std::max(gC * 0.84f, bC), al);
-        }
+    {
+        Image::BitmapData bd(out, Image::BitmapData::writeOnly);
+        const float cr = col.getFloatRed(), cg = col.getFloatGreen(), cb = col.getFloatBlue(), ca = col.getFloatAlpha();
+        const float sp = 7.f;
+        for (int y = 0; y < H; ++y)
+            for (int x = 0; x < W; ++x)
+            {
+                float v = a[(size_t) (y * W + x)], al;
+                if (style == 0)
+                {
+                    const float n = (hash2(x, y) - 0.5f) * 0.30f + (vnoise(x / 7.f, y / 7.f) - 0.5f) * 0.30f;
+                    al = sstep(0.42f + n, 0.55f + n, v);
+                    if (hash2(x / 3, y / 3 + 999) > 0.985f) al *= 0.1f;      // toner holes
+                }
+                else
+                {
+                    const float cx = std::floor(x / sp) * sp + sp * 0.5f, cy = std::floor(y / sp) * sp + sp * 0.5f;
+                    const float vc = a[(size_t) (jlimit(0, H - 1, (int) cy) * W + jlimit(0, W - 1, (int) cx))];
+                    const float r = sp * 0.62f * std::sqrt(jlimit(0.f, 1.f, vc * 1.25f));
+                    al = jlimit(0.f, 1.f, r - std::hypot(x - cx, y - cy) + 0.5f);
+                }
+                if (al > 0.002f) putPremul(bd, x, y, cr, cg, cb, al * ca);
+            }
+    }
+    cache[key] = out;
     return out;
 }
 
-const Image& logoImage()
+void drawInk(Graphics& g, const String& text, const Font& font, Rectangle<int> r, Colour col, int style,
+             Justification just = Justification::centredLeft, float opacity = 1.f)
 {
-    static Image img = distressedText("STRATA", ui::display(44.f), 170, 52, 2.2f);
-    return img;
+    auto im = inkText(text, font, r.getWidth(), r.getHeight(), col, style, just);
+    g.setOpacity(opacity);
+    g.drawImage(im, r.toFloat(), RectanglePlacement::stretchToFit);
+    g.setOpacity(1.f);
 }
 
-// translucent panel with grain + optional prism edge
-void drawPanel(Graphics& g, Rectangle<float> r, bool active, bool prism)
+// ---------------------------------------------------------------- hand-made shapes
+Path roughRect(Rectangle<float> r, int seed, float amp)
 {
-    g.setColour(Colour(0xff060606).withAlpha(active ? 0.86f : 0.72f));
-    g.fillRect(r);
-    drawGrain(g, r.toNearestInt(), 0.8f);
-    g.setColour(ui::ink.withAlpha(active ? 0.30f : 0.10f));
-    g.drawRect(r, 1.f);
-    if (prism)
+    Path p;
+    const float step = 7.f;
+    auto jit = [&](float k) { return (hash2((int) k, seed) - 0.5f) * 2.f * amp; };
+    int k = 0;
+    p.startNewSubPath(r.getX() + jit((float) k++), r.getY() + jit((float) k++));
+    for (float x = r.getX() + step; x < r.getRight(); x += step) p.lineTo(x, r.getY() + jit((float) k++));
+    for (float y = r.getY(); y < r.getBottom(); y += step) p.lineTo(r.getRight() + jit((float) k++), y);
+    for (float x = r.getRight(); x > r.getX(); x -= step) p.lineTo(x, r.getBottom() + jit((float) k++));
+    for (float y = r.getBottom(); y > r.getY(); y -= step) p.lineTo(r.getX() + jit((float) k++), y);
+    p.closeSubPath();
+    return p;
+}
+
+void stipple(Graphics& g, Rectangle<float> r, std::function<float(float, float)> density, Colour col, int seed, float perPx = 0.35f)
+{
+    g.setColour(col);
+    const int n = (int) (r.getWidth() * r.getHeight() * perPx);
+    for (int i = 0; i < n; ++i)
     {
-        ColourGradient gr(ui::red, r.getX(), 0, ui::blue, r.getRight(), 0, false);
-        gr.addColour(0.35, ui::amber); gr.addColour(0.65, ui::teal);
-        g.setGradientFill(gr);
-        g.fillRect(r.getX(), r.getY(), r.getWidth(), 2.f);
-        g.setOpacity(0.25f);
-        g.fillRect(r.getX(), r.getY() + 2.f, r.getWidth(), 6.f);
-        g.setOpacity(1.f);
+        const float fx = hash2(i, seed), fy = hash2(seed, i * 7 + 1);
+        if (hash2(i * 3 + 5, seed + 11) > density(fx, fy)) continue;
+        g.fillRect(r.getX() + fx * r.getWidth(), r.getY() + fy * r.getHeight(), 1.2f, 1.2f);
     }
 }
 
-// halftone dot whose size follows a tone 0..1
-void halftoneRect(Graphics& g, Rectangle<float> r, float spacing, std::function<float(float /*fx*/, float /*fy*/)> tone, Colour c)
+void halftone(Graphics& g, Rectangle<float> r, float sp, std::function<float(float, float)> tone, Colour c)
 {
     g.setColour(c);
-    for (float y = r.getY() + spacing * 0.5f; y < r.getBottom(); y += spacing)
-        for (float x = r.getX() + spacing * 0.5f; x < r.getRight(); x += spacing)
+    for (float y = r.getY() + sp * 0.5f; y < r.getBottom(); y += sp)
+        for (float x = r.getX() + sp * 0.5f; x < r.getRight(); x += sp)
         {
             const float tn = jlimit(0.f, 1.f, tone((x - r.getX()) / r.getWidth(), (y - r.getY()) / r.getHeight()));
-            const float rad = spacing * 0.5f * std::sqrt(tn) * 1.08f;
-            if (rad > 0.25f) g.fillEllipse(x - rad, y - rad, rad * 2, rad * 2);
+            const float rad = sp * 0.5f * std::sqrt(tn) * 1.1f;
+            if (rad > 0.3f) g.fillEllipse(x - rad, y - rad, rad * 2, rad * 2);
         }
 }
 
+// stippled four point star (dice / random)
+void drawStar(Graphics& g, Point<float> c, float s, Colour col, bool lit)
+{
+    for (int i = 0; i < 900; ++i)
+    {
+        const float ang = hash2(i, 77) * MathConstants<float>::twoPi;
+        const float u = hash2(i, 78);
+        const float arm = std::pow(std::abs(std::cos(ang * 2.f)), 9.f);           // 4 thin arms
+        const float maxr = s * (0.18f + 0.82f * arm);
+        const float rr = maxr * std::pow(u, 1.8f);
+        g.setColour((lit ? ui::prism(u) : col).withAlpha(0.95f));
+        g.fillRect(c.x + std::sin(ang) * rr, c.y - std::cos(ang) * rr, 1.3f, 1.3f);
+    }
+    g.setColour(col);
+    g.fillEllipse(c.x - s * 0.12f, c.y - s * 0.12f, s * 0.24f, s * 0.24f);
+}
+
+// eclipse ring: dark disk, prism glow along the value arc (moodboard ring)
+void drawEclipse(Graphics& g, Rectangle<float> area, float pos, bool paper, bool hot)
+{
+    const float rad = jmin(area.getWidth(), area.getHeight()) * 0.5f - 7.f;
+    const auto c = area.getCentre();
+    const float a0 = -MathConstants<float>::pi * 0.75f, span = MathConstants<float>::pi * 1.5f;
+    const int segs = 36;
+    const int lit = (int) std::round(pos * segs);
+    // glow
+    for (int layer = 0; layer < 3; ++layer)
+    {
+        const float w = layer == 0 ? 12.f : (layer == 1 ? 6.f : 2.4f);
+        const float al = layer == 0 ? 0.12f : (layer == 1 ? 0.3f : 1.f);
+        for (int i = 0; i < lit; ++i)
+        {
+            Path p; p.addCentredArc(c.x, c.y, rad, rad, 0, a0 + span * i / segs, a0 + span * (i + 1) / segs + 0.01f, true);
+            g.setColour(ui::prism(0.05f + 0.9f * (float) i / segs).withAlpha(al * (hot ? 1.f : 0.85f)));
+            g.strokePath(p, PathStrokeType(w, PathStrokeType::curved, PathStrokeType::butt));
+        }
+    }
+    // track
+    Path tr; tr.addCentredArc(c.x, c.y, rad, rad, 0, a0, a0 + span, true);
+    g.setColour((paper ? ui::ink : ui::cream).withAlpha(0.18f));
+    g.strokePath(tr, PathStrokeType(1.f));
+    // disk
+    const float d = rad - 4.f;
+    ColourGradient cg(Colour(0xff1b1726), c.x - d * 0.3f, c.y - d * 0.4f, ui::ink, c.x + d * 0.6f, c.y + d * 0.7f, true);
+    g.setGradientFill(cg);
+    g.fillEllipse(c.x - d, c.y - d, d * 2, d * 2);
+    // pointer
+    const float pa = a0 + span * pos;
+    g.setColour(ui::cream);
+    const float px = c.x + std::sin(pa) * (d - 5.f), py = c.y - std::cos(pa) * (d - 5.f);
+    g.fillEllipse(px - 2.5f, py - 2.5f, 5.f, 5.f);
+}
 
 String hzLabel(float f)
 {
@@ -240,146 +371,219 @@ String hzLabel(float f)
     return String(f / 1000.f, f < 10000.f ? 1 : 0) + "k";
 }
 
-void drawDice(Graphics& g, Rectangle<float> r, Colour c)
-{
-    r = r.withSizeKeepingCentre(20, 20);
-    g.setColour(c); g.drawRoundedRectangle(r, 3.f, 1.6f);
-    const auto cc = r.getCentre();
-    for (auto off : { Point<float>(-5, -5), Point<float>(0, 0), Point<float>(5, 5) })
-        g.fillEllipse(cc.x + off.x - 1.4f, cc.y + off.y - 1.4f, 2.8f, 2.8f);
-}
-
 void drawLock(Graphics& g, Rectangle<float> r, Colour c)
 {
-    r = r.withSizeKeepingCentre(12, 14);
+    r = r.withSizeKeepingCentre(11, 13);
     g.setColour(c);
-    g.drawRect(r.removeFromBottom(8.f), 1.6f);
-    Path p; p.addCentredArc(r.getCentreX(), r.getBottom(), 3.6f, 4.6f, 0, -MathConstants<float>::halfPi, MathConstants<float>::halfPi, true);
+    g.fillRect(r.removeFromBottom(7.f));
+    Path p; p.addCentredArc(r.getCentreX(), r.getBottom(), 3.4f, 4.4f, 0, -MathConstants<float>::halfPi, MathConstants<float>::halfPi, true);
     g.strokePath(p, PathStrokeType(1.6f));
 }
-}
-
-Font ui::display(float h)  { return Font(FontOptions(tfDisplay()).withHeight(h)); }
-Font ui::bold(float h)     { return Font(FontOptions(tfBold()).withHeight(h)); }
-Font ui::mono(float h)     { return Font(FontOptions(tfMono()).withHeight(h)); }
-Font ui::monoSemi(float h) { return Font(FontOptions(tfMonoS()).withHeight(h)); }
+} // namespace
 
 // ================================================================== look and feel
 StrataLNF::StrataLNF()
 {
-    setColour(ResizableWindow::backgroundColourId, ui::ground);
-    setColour(TextButton::textColourOffId, ui::muted);
-    setColour(TextButton::textColourOnId, ui::ground);
+    setColour(TooltipWindow::backgroundColourId, ui::cream);
+    setColour(TooltipWindow::textColourId, ui::ink);
 }
 
-void StrataLNF::drawButtonBackground(Graphics& g, Button& b, const Colour&, bool over, bool down)
+// styles: "word" (text only, underline scribble when on), "big" (big ink word),
+// "stamp" (rough box), paper=true -> black ink on cream
+void StrataLNF::drawButtonBackground(Graphics& g, Button& b, const Colour&, bool over, bool)
 {
-    auto r = b.getLocalBounds().toFloat().reduced(0.5f);
+    const auto style = b.getProperties().getWithDefault("style", "stamp").toString();
+    const bool paper = (bool) b.getProperties().getWithDefault("paper", false);
     const bool on = b.getToggleState();
-    const bool solid = (bool) b.getProperties().getWithDefault("solid", false);
-    if (on || solid)
+    const Colour fg = paper ? ui::ink : ui::cream;
+    auto r = b.getLocalBounds().toFloat();
+    const int seed = (int) (r.getWidth() * 13 + r.getHeight() * 7) + b.getButtonText().hashCode() % 97;
+    if (style == "stamp")
     {
-        g.setColour(ui::ink); g.fillRect(r);
-        // toner speckle on the cream
-        Graphics::ScopedSaveState s(g);
-        g.reduceClipRegion(r.toNearestInt());
-        g.setColour(ui::ground.withAlpha(0.18f));
-        for (int i = 0; i < (int) (r.getWidth() * r.getHeight() / 40.f); ++i)
-        {
-            const float x = r.getX() + hash2(i, (int) r.getX()) * r.getWidth(), y = r.getY() + hash2((int) r.getY(), i) * r.getHeight();
-            g.fillRect(x, y, 1.f, 1.f);
-        }
+        auto path = roughRect(r.reduced(2.f), seed, 1.1f);
+        if (on) { g.setColour(b.getProperties().getWithDefault("redOn", false) ? ui::red : fg); g.fillPath(path); }
+        else { g.setColour(fg.withAlpha(over ? 0.7f : 0.32f)); g.strokePath(path, PathStrokeType(1.2f)); }
     }
-    else
+    else if (style == "word" && on)
     {
-        g.setColour(Colour(0xff050505).withAlpha(over ? 0.85f : 0.55f)); g.fillRect(r);
-        g.setColour(ui::ink.withAlpha(down ? 0.8f : (over ? 0.38f : 0.16f))); g.drawRect(r, 1.f);
+        // marker underline
+        Path p; const float y = r.getBottom() - 4.f;
+        p.startNewSubPath(r.getX() + 2.f, y + (hash2(seed, 1) - 0.5f) * 2.f);
+        for (float x = r.getX() + 8.f; x < r.getRight() - 2.f; x += 6.f) p.lineTo(x, y + (hash2(seed, (int) x) - 0.5f) * 2.5f);
+        if (paper) g.setColour(ui::red); else { ColourGradient gr(ui::orange, r.getX(), 0, ui::blue, r.getRight(), 0, false); gr.addColour(0.5, ui::teal); g.setGradientFill(gr); }
+        g.strokePath(p, PathStrokeType(2.4f, PathStrokeType::curved, PathStrokeType::rounded));
     }
     const auto icon = b.getProperties().getWithDefault("icon", "").toString();
-    const Colour ic = (on || solid) ? ui::ground : (over ? ui::ink : ui::muted);
-    if (icon == "dice") drawDice(g, r, (on || solid) ? ui::ground : ui::ink);
-    if (icon == "lock") drawLock(g, r, ic);
+    if (icon == "lock") drawLock(g, r, on ? (paper ? ui::cream : ui::ink) : fg.withAlpha(over ? 0.9f : 0.5f));
+    if (icon == "star") drawStar(g, r.getCentre(), jmin(r.getWidth(), r.getHeight()) * 0.5f, fg, over);
 }
 
 void StrataLNF::drawButtonText(Graphics& g, TextButton& b, bool over, bool)
 {
     if (b.getProperties().getWithDefault("icon", "").toString().isNotEmpty()) return;
-    const bool on = b.getToggleState() || (bool) b.getProperties().getWithDefault("solid", false);
-    const bool tab = (bool) b.getProperties().getWithDefault("tab", false);
-    g.setFont(tab ? ui::bold(16.f) : ui::mono((float) b.getProperties().getWithDefault("fs", 10.5)));
-    g.setColour(on ? ui::ground : (over ? ui::ink : (tab ? ui::ink : ui::muted)));
-    auto text = b.getButtonText();
-    if (tab) { String spaced; for (auto c : text) { spaced << String::charToString(c) << " "; } text = spaced.trim(); }
-    g.drawText(text, b.getLocalBounds(), Justification::centred, false);
-}
-
-void StrataLNF::drawRotarySlider(Graphics& g, int x, int y, int w, int h, float pos, float, float, Slider&)
-{
-    auto r = Rectangle<float>((float) x, (float) y, (float) w, (float) h).reduced(3.f);
-    const float rad = jmin(r.getWidth(), r.getHeight()) * 0.5f - 2.f;
-    const auto c = r.getCentre();
-    const int n = 22;
-    const float a0 = MathConstants<float>::pi * 0.75f, span = MathConstants<float>::pi * 1.5f;
-    // dark core with a soft halftone shading (moodboard sphere)
-    g.setColour(Colour(0xff050505)); g.fillEllipse(c.x - rad + 4, c.y - rad + 4, (rad - 4) * 2, (rad - 4) * 2);
-    halftoneRect(g, Rectangle<float>(c.x - rad + 5, c.y - rad + 5, (rad - 5) * 2, (rad - 5) * 2), 3.2f,
-                 [](float fx, float fy) { const float d = std::hypot(fx - 0.32f, fy - 0.3f); return jmax(0.f, 0.55f - d) * 0.9f; },
-                 ui::ink.withAlpha(0.55f));
-    const int lit = (int) std::round(pos * (n - 1));
-    for (int i = 0; i < n; ++i)
+    const auto style = b.getProperties().getWithDefault("style", "stamp").toString();
+    const bool paper = (bool) b.getProperties().getWithDefault("paper", false);
+    const bool on = b.getToggleState();
+    const float fs = (float) (double) b.getProperties().getWithDefault("fs", 13.0);
+    const Colour fg = paper ? ui::ink : ui::cream;
+    auto r = b.getLocalBounds();
+    if (style == "big")
     {
-        const float ang = a0 + span * i / (n - 1);
-        const float px = c.x + std::cos(ang) * rad, py = c.y + std::sin(ang) * rad;
-        const bool on = i <= lit;
-        const float d = on ? (i == lit ? 4.6f : 2.8f) : 1.6f;
-        Colour col = on ? ui::ink : ui::line2;
-        if (i == lit)
-        {
-            const float t = pos;
-            col = t < 0.35f ? ui::red.interpolatedWith(ui::amber, t / 0.35f)
-                : t < 0.65f ? ui::amber.interpolatedWith(ui::teal, (t - 0.35f) / 0.3f)
-                            : ui::teal.interpolatedWith(ui::blue, (t - 0.65f) / 0.35f);
-        }
-        g.setColour(col);
-        g.fillEllipse(px - d * 0.5f, py - d * 0.5f, d, d);
+        drawInk(g, b.getButtonText(), ui::display(fs), r, fg, 0, Justification::centredLeft, on ? 1.f : (over ? 0.55f : 0.28f));
+        return;
     }
+    if (style == "stamp")
+    {
+        const bool redOn = b.getProperties().getWithDefault("redOn", false);
+        g.setColour(on ? (redOn ? ui::cream : (paper ? ui::cream : ui::ink)) : fg.withAlpha(over ? 0.95f : 0.6f));
+        g.setFont(ui::bold(fs));
+        g.drawText(b.getButtonText(), r, Justification::centred, false);
+        return;
+    }
+    g.setFont(on ? ui::bold(fs) : ui::text(fs));
+    g.setColour(on ? fg : fg.withAlpha(over ? 0.8f : 0.55f));
+    g.drawText(b.getButtonText(), r.withTrimmedBottom(4), Justification::centredLeft, false);
 }
 
-void StrataLNF::drawLinearSlider(Graphics& g, int x, int y, int w, int h, float pos, float, float,
-                                 Slider::SliderStyle, Slider&)
+void StrataLNF::drawRotarySlider(Graphics& g, int x, int y, int w, int h, float pos, float, float, Slider& s)
 {
-    auto box = Rectangle<float>((float) x, (float) y, (float) w, (float) h);
-    auto inner = box.withSizeKeepingCentre(44.f, box.getHeight());
-    g.setColour(Colour(0xff040404).withAlpha(0.8f)); g.fillRect(inner);
-    g.setColour(ui::ink.withAlpha(0.14f)); g.drawRect(inner, 1.f);
-    auto fill = inner.reduced(3.f).withTop(pos);
+    drawEclipse(g, Rectangle<float>((float) x, (float) y, (float) w, (float) h), pos,
+                (bool) s.getProperties().getWithDefault("paper", false), s.isMouseOverOrDragging());
+}
+
+// liquid halftone column (STRATI faders)
+void StrataLNF::drawLinearSlider(Graphics& g, int x, int y, int w, int h, float pos, float, float, Slider::SliderStyle, Slider& s)
+{
+    auto box = Rectangle<float>((float) x, (float) y, (float) w, (float) h).withSizeKeepingCentre(54.f, (float) h);
+    const int seed = (int) box.getX();
+    g.setColour(ui::cream.withAlpha(0.22f));
+    g.strokePath(roughRect(box, seed, 1.4f), PathStrokeType(1.f));
+    auto fill = box.reduced(4.f).withTop(pos);
     if (fill.getHeight() > 2)
     {
-        const float H = fill.getHeight();
-        halftoneRect(g, fill, 5.f, [H](float fx, float fy) {
-            const float top = 1.f - fy;                                   // bigger dots near the cap
-            const float wob = 0.12f * std::sin(fx * 9.f + fy * H * 0.06f);
-            return 0.18f + 0.82f * std::pow(top, 1.8f) + wob; }, ui::ink);
+        const float ph = (float) (double) s.getProperties().getWithDefault("phase", 0.0);
+        const float fx0 = box.getX() / 40.f;
+        halftone(g, fill, 5.f, [=](float fx, float fy) {
+            const float l = liquid(fx0 + fx * 1.2f, fy * 3.0f + ph);
+            const float drip = 0.5f + 0.5f * std::sin(l * 16.f);
+            return (0.25f + 0.75f * drip) * (0.35f + 0.65f * (1.f - fy)); }, ui::cream);
     }
-    ColourGradient gr(ui::red, inner.getX() - 6, 0, ui::blue, inner.getRight() + 6, 0, false);
-    gr.addColour(0.35, ui::amber); gr.addColour(0.65, ui::teal);
-    g.setGradientFill(gr);
-    g.fillRect(inner.getX() - 6.f, pos - 3.f, inner.getWidth() + 12.f, 6.f);
+    for (int i = 0; i < 5; ++i)
+    {
+        g.setColour(ui::prism(i / 4.f).withAlpha(0.9f));
+        g.fillRect(box.getX() - 6.f, pos - 4.f + i * 1.6f, box.getWidth() + 12.f, 1.6f);
+    }
+}
+
+Rectangle<int> StrataLNF::getTooltipBounds(const String& tip, Point<int> pos, Rectangle<int> parent)
+{
+    const int w = jmin(320, (int) ui::text(13.f).getStringWidthFloat(tip) + 28);
+    const int lines = (int) std::ceil(ui::text(13.f).getStringWidthFloat(tip) / (w - 24.f)) + 1;
+    const int h = 14 + lines * 17;
+    return Rectangle<int>(pos.x + 14, pos.y + 18, w, h).constrainedWithin(parent);
+}
+
+void StrataLNF::drawTooltip(Graphics& g, const String& text, int w, int h)
+{
+    auto r = Rectangle<float>(0, 0, (float) w, (float) h);
+    g.setColour(ui::cream); g.fillRect(r);
+    tile(g, paperGrain(), r.toNearestInt(), 0.8f);
+    g.setColour(ui::ink);
+    g.setFont(ui::text(13.f));
+    g.drawFittedText(text, r.reduced(12.f, 7.f).toNearestInt(), Justification::centredLeft, 6, 1.f);
+}
+
+// ================================================================== Knob
+Knob::Knob(AudioProcessorValueTreeState& st, const String& id, const String& cap, std::function<String(float)> f, bool onPaper, const String& tip)
+    : caption(cap), fmt(std::move(f)), paper(onPaper)
+{
+    slider.setSliderStyle(Slider::RotaryHorizontalVerticalDrag);
+    slider.setTextBoxStyle(Slider::NoTextBox, false, 0, 0);
+    slider.getProperties().set("paper", onPaper);
+    slider.setTooltip(tip);
+    slider.onValueChange = [this] { repaint(); };
+    addAndMakeVisible(slider);
+    att = std::make_unique<AudioProcessorValueTreeState::SliderAttachment>(st, id, slider);
+    if (auto* p = st.getParameter(id)) slider.setDoubleClickReturnValue(true, p->convertFrom0to1(p->getDefaultValue()));
+}
+
+void Knob::resized()
+{
+    auto r = getLocalBounds();
+    if (r.getWidth() > r.getHeight() * 1.6f) slider.setBounds(r.removeFromLeft(r.getHeight()));
+    else { const int sz = jmin(r.getWidth(), r.getHeight() - 32); slider.setBounds(r.removeFromTop(sz).withSizeKeepingCentre(sz, sz)); }
+}
+
+void Knob::paint(Graphics& g)
+{
+    auto r = getLocalBounds();
+    const Colour fg = paper ? ui::ink : ui::cream;
+    if (r.getWidth() > r.getHeight() * 1.6f) { r.removeFromLeft(r.getHeight() + 4); r = r.withSizeKeepingCentre(r.getWidth(), 34); }
+    else r.removeFromTop(slider.getBottom());
+    g.setColour(fg); g.setFont(ui::bold(14.f));
+    g.drawText(fmt((float) slider.getValue()), r.removeFromTop(17), getWidth() > getHeight() * 1.6f ? Justification::centredLeft : Justification::centred);
+    g.setColour(fg.withAlpha(0.55f)); g.setFont(ui::text(11.f));
+    g.drawText(caption, r.removeFromTop(15), getWidth() > getHeight() * 1.6f ? Justification::centredLeft : Justification::centred);
+}
+
+// ================================================================== DragValue
+DragValue::DragValue(AudioProcessorValueTreeState& s, std::function<String()> id, std::function<String(int)> f)
+    : st(s), pid(std::move(id)), fmt(std::move(f))
+{
+    setMouseCursor(MouseCursor::UpDownResizeCursor);
+}
+RangedAudioParameter* DragValue::param() const { return st.getParameter(pid()); }
+int DragValue::current() const
+{
+    if (auto* p = param()) { auto r = p->getNormalisableRange(); return (int) std::lround(p->convertFrom0to1(p->getValue()) - r.start); }
+    return 0;
+}
+void DragValue::setIndex(int i)
+{
+    if (auto* p = param())
+    {
+        auto r = p->getNormalisableRange();
+        const int maxI = (int) std::lround(r.end - r.start);
+        p->setValueNotifyingHost(p->convertTo0to1(r.start + (float) jlimit(0, maxI, i)));
+        repaint();
+    }
+}
+void DragValue::paint(Graphics& g)
+{
+    auto r = getLocalBounds();
+    const String t = fmt(current());
+    g.setColour(dragging ? ui::orange : colour);
+    g.setFont(font);
+    if (showArrows)
+    {
+        auto ar = r.removeFromRight(14);
+        g.setColour(colour.withAlpha(dragging ? 0.9f : 0.35f));
+        g.setFont(ui::text(12.f));
+        g.drawText(String::fromUTF8("↕"), ar, Justification::centred);
+        g.setColour(dragging ? ui::orange : colour);
+        g.setFont(font);
+    }
+    g.drawText(t, r, just, true);
+}
+void DragValue::mouseDown(const MouseEvent&) { startIdx = current(); dragging = true; if (auto* p = param()) p->beginChangeGesture(); repaint(); }
+void DragValue::mouseDrag(const MouseEvent& e) { setIndex(startIdx - (int) std::round(e.getDistanceFromDragStartY() / 14.f)); }
+void DragValue::mouseUp(const MouseEvent&) { dragging = false; if (auto* p = param()) p->endChangeGesture(); repaint(); }
+void DragValue::mouseDoubleClick(const MouseEvent&) { if (auto* p = param()) { p->setValueNotifyingHost(p->getDefaultValue()); repaint(); } }
+void DragValue::mouseWheelMove(const MouseEvent&, const MouseWheelDetails& w)
+{
+    wheelAcc += w.deltaY * 8.f;
+    if (std::abs(wheelAcc) >= 1.f) { setIndex(current() + (wheelAcc > 0 ? 1 : -1)); wheelAcc = 0.f; }
 }
 
 // ================================================================== spectrum
-SpectrumView::SpectrumView(StrataProcessor& p) : proc(p)
-{
-    smooth.fill(-120.f);
-}
+SpectrumView::SpectrumView(StrataProcessor& p) : proc(p) { smooth.fill(-120.f); }
 
-float SpectrumView::freqToX(float f) const
+float SpectrumView::freqToX(float f) const { return plot.getX() + plot.getWidth() * (std::log10(jlimit(20.f, 20000.f, f)) - std::log10(20.f)) / 3.f; }
+float SpectrumView::xToFreq(float x) const { return 20.f * std::pow(10.f, 3.f * (x - plot.getX()) / plot.getWidth()); }
+void SpectrumView::sortedX(float* xs) const
 {
-    return plot.getX() + plot.getWidth() * (std::log10(jlimit(20.f, 20000.f, f)) - std::log10(20.f)) / 3.f;
-}
-float SpectrumView::xToFreq(float x) const
-{
-    return 20.f * std::pow(10.f, 3.f * (x - plot.getX()) / plot.getWidth());
+    for (int i = 0; i < 4; ++i) xs[i] = proc.apvts.getRawParameterValue(ids::xover(i))->load();
+    std::sort(xs, xs + 4);
 }
 
 void SpectrumView::tick()
@@ -387,118 +591,105 @@ void SpectrumView::tick()
     for (int i = 0; i < StrataProcessor::kSpecBins; ++i)
     {
         const float v = proc.spectrum[(size_t) i].load();
-        smooth[(size_t) i] = v > smooth[(size_t) i] ? v : smooth[(size_t) i] - 1.2f;
+        smooth[(size_t) i] = v > smooth[(size_t) i] ? v : smooth[(size_t) i] - 1.0f;
     }
-    phase += 0.06f;
+    ++frame;
     repaint();
 }
 
 void SpectrumView::paint(Graphics& g)
 {
-    auto b = getLocalBounds().toFloat();
-    g.setColour(Colour(0xff040404).withAlpha(0.62f)); g.fillRect(b);
-    g.setColour(ui::ink.withAlpha(0.10f)); g.drawRect(b, 1.f);
-    plot = b.reduced(1.f).withTrimmedBottom(28.f);
+    plot = getLocalBounds().toFloat().withTrimmedBottom(24.f);
+    float xs[4]; sortedX(xs);
+    const float edges[6] = { plot.getX(), freqToX(xs[0]), freqToX(xs[1]), freqToX(xs[2]), freqToX(xs[3]), plot.getRight() };
 
-    float xs[4]; for (int i = 0; i < 4; ++i) xs[i] = proc.apvts.getRawParameterValue(ids::xover(i))->load();
-    std::sort(xs, xs + 4);
-    float edges[6] = { plot.getX(), freqToX(xs[0]), freqToX(xs[1]), freqToX(xs[2]), freqToX(xs[3]), plot.getRight() };
-
-    // selected band: violet haze
+    // band zones: giant halftone numbers, selected one glows
+    for (int b = 0; b < 5; ++b)
     {
-        auto sel = Rectangle<float>(edges[selected], plot.getY(), edges[selected + 1] - edges[selected], plot.getHeight());
-        ColourGradient haze(Colour(0xff5B4BFF).withAlpha(0.22f), sel.getCentreX(), sel.getY(), Colour(0xff5B4BFF).withAlpha(0.0f), sel.getCentreX(), sel.getBottom(), false);
-        g.setGradientFill(haze); g.fillRect(sel);
+        auto z = Rectangle<float>(edges[b], plot.getY(), edges[b + 1] - edges[b], plot.getHeight());
+        if (b == selected)
+        {
+            ColourGradient gl(ui::bandColour(b).withAlpha(0.18f), z.getCentreX(), z.getBottom(), ui::bandColour(b).withAlpha(0.f), z.getCentreX(), z.getY(), false);
+            g.setGradientFill(gl); g.fillRect(z);
+        }
+        const int nh = (int) jmin(220.f, plot.getHeight() * 0.85f);
+        auto nr = Rectangle<int>((int) z.getCentreX() - 70, (int) plot.getY() + 6, 140, nh);
+        if (z.getWidth() > 30)
+            drawInk(g, String(b + 1), ui::display((float) nh), nr, (b == selected ? ui::bandColour(b) : ui::cream), 1, Justification::centred, b == selected ? 0.32f : 0.10f);
     }
 
-    // ---- per-pixel liquid halftone with chromatic aberration
+    // stipple spectrum (grain wave), with a few chromatic grains
     const int W = (int) plot.getWidth(), H = (int) plot.getHeight();
-    if (specImg.getWidth() != W || specImg.getHeight() != H) specImg = Image(Image::ARGB, W, H, true);
+    if (stip.getWidth() != W || stip.getHeight() != H) stip = Image(Image::ARGB, W, H, true);
     const int n = StrataProcessor::kSpecBins;
-    std::vector<float> top((size_t) W + 8);
-    float minTop = (float) H;
-    for (int x = 0; x < W + 8; ++x)
+    std::vector<float> top((size_t) W);
+    for (int x = 0; x < W; ++x)
     {
-        const float fi = jlimit(0.f, (float) n - 1.001f, ((float) (x - 4) / (float) W) * n - 0.5f);
-        const int i0 = (int) fi; const float t = fi - i0;
+        const float fi = jlimit(0.f, (float) n - 1.001f, ((float) x / (float) W) * n - 0.5f);
+        const int i0 = (int) fi; const float t = fi - (float) i0;
         const float db = smooth[(size_t) i0] * (1 - t) + smooth[(size_t) i0 + 1] * t;
-        const float lvl = jlimit(0.f, 1.f, (db + 96.f) / 96.f);
-        top[(size_t) x] = (float) H - (float) H * 0.92f * lvl;
-        minTop = std::min(minTop, top[(size_t) x]);
+        top[(size_t) x] = (float) H - (float) H * 0.9f * jlimit(0.f, 1.f, (db + 96.f) / 96.f);
     }
-    const float sp = 6.f, ph = phase;
-    auto toneAt = [&](float cx, float cy)
     {
-        const int xi = jlimit(0, W + 7, (int) cx + 4);
-        const float tp = top[(size_t) xi];
-        if (cy < tp) return 0.f;
-        const float depth = (cy - tp) / (float) H;
-        float t = std::pow(jmax(0.f, 1.f - depth * 2.1f), 1.9f) * 0.92f;
-        t *= 0.70f + 0.30f * std::sin(ph + cy * 0.045f + cx * 0.011f + std::sin(cx * 0.004f + ph * 0.5f) * 2.f);
-        return t;
-    };
-    auto coverage = [&](float px, float py)
-    {
-        const float cx = std::floor(px / sp) * sp + sp * 0.5f, cy = std::floor(py / sp) * sp + sp * 0.5f;
-        const float rad = sp * 0.5f * std::sqrt(toneAt(cx, cy)) * 0.98f;
-        if (rad < 0.3f) return 0.f;
-        const float d = std::hypot(px - cx, py - cy);
-        return jlimit(0.f, 1.f, rad - d + 0.5f);
-    };
-    {
-        Image::BitmapData bd(specImg, Image::BitmapData::writeOnly);
-        const int y0 = jmax(0, (int) minTop - 8);
-        for (int y = 0; y < H; ++y)
-            for (int x = 0; x < W; ++x)
+        Image::BitmapData bd(stip, Image::BitmapData::writeOnly);
+        for (int y = 0; y < H; ++y) std::memset(bd.getLinePointer(y), 0, (size_t) (W * bd.pixelStride));
+        const int fr = frame / 2;
+        for (int x = 0; x < W; x += 2)
+        {
+            const float tp = top[(size_t) x];
+            const int count = (int) ((H - tp) * 0.55f);
+            for (int k = 0; k < count; ++k)
             {
-                auto* px = (PixelARGB*) bd.getPixelPointer(x, y);
-                if (y < y0) { px->setARGB(0, 0, 0, 0); continue; }
-                const float rC = coverage((float) x + 1.f, (float) y), gC = coverage((float) x, (float) y), bC = coverage((float) x - 1.f, (float) y);
-                const float R = jmax(gC * 0.93f, rC * 0.95f), G = gC * 0.90f + jmin(rC, bC) * 0.05f, B = jmax(gC * 0.84f, bC * 0.9f);
-                const float A = jmax(rC, jmax(gC, bC));
-                px->setARGB((uint8) (A * 255), (uint8) (jmin(R, A) * 255), (uint8) (jmin(G, A) * 255), (uint8) (jmin(B, A) * 255));
+                const float u = hash2(x * 131 + k, fr);
+                const float depth = -std::log(1.f - u * 0.999f) * H * 0.16f;
+                const int yy = (int) (tp + depth);
+                const int xx = x + (int) (hash2(k, x + fr) * 2.f);
+                if (yy < 0 || yy >= H || xx >= W) continue;
+                const float c = hash2(xx, yy + fr);
+                float r = 0.94f, gg = 0.91f, bb = 0.85f;
+                if (c > 0.985f) { r = 1.f; gg = 0.30f; bb = 0.18f; } else if (c < 0.012f) { r = 0.3f; gg = 0.45f; bb = 1.f; }
+                auto* px = (PixelARGB*) bd.getPixelPointer(xx, yy);
+                px->setARGB(235, (uint8) (r * 235), (uint8) (gg * 235), (uint8) (bb * 235));
             }
+        }
     }
     g.setOpacity(1.f);
-    g.drawImageAt(specImg, (int) plot.getX(), (int) plot.getY());
+    g.drawImageAt(stip, (int) plot.getX(), (int) plot.getY());
 
-    // prism contour with glow
-    Path curve;
-    for (int x = 0; x < W; x += 3)
-    {
-        const float yy = plot.getY() + top[(size_t) x + 4] - 10.f;
-        if (x == 0) curve.startNewSubPath(plot.getX() + x, yy); else curve.lineTo(plot.getX() + x, yy);
-    }
-    ColourGradient grad(ui::red, plot.getX(), 0, ui::blue, plot.getRight(), 0, false);
-    grad.addColour(0.35, ui::amber); grad.addColour(0.65, ui::teal);
-    g.setGradientFill(grad);
-    g.setOpacity(0.18f); g.strokePath(curve, PathStrokeType(9.f, PathStrokeType::curved, PathStrokeType::rounded));
-    g.setOpacity(0.35f); g.strokePath(curve, PathStrokeType(4.f, PathStrokeType::curved, PathStrokeType::rounded));
-    g.setOpacity(1.0f);  g.strokePath(curve, PathStrokeType(1.6f, PathStrokeType::curved, PathStrokeType::rounded));
-    drawGrain(g, plot.toNearestInt(), 1.f);
+    // rainbow ribbon riding the contour
+    for (int layer = 0; layer < 2; ++layer)
+        for (int i = 0; i < 6; ++i)
+        {
+            Path p;
+            for (int x = 0; x < W; x += 4)
+            {
+                const float yy = plot.getY() + top[(size_t) x] - 8.f - i * 2.2f;
+                if (x == 0) p.startNewSubPath(plot.getX() + x, yy); else p.lineTo(plot.getX() + x, yy);
+            }
+            g.setColour(ui::prism(i / 5.f).withAlpha(layer == 0 ? 0.10f : 0.85f));
+            g.strokePath(p, PathStrokeType(layer == 0 ? 10.f : 1.6f, PathStrokeType::curved, PathStrokeType::rounded));
+        }
 
-    // dividers
+    // dividers: shaky hairlines + eclipse handle + Hz
     for (int i = 1; i <= 4; ++i)
     {
         const float x = edges[i];
-        g.setColour(ui::ink.withAlpha(0.45f));
-        const float dash[] = { 2.f, 4.f };
-        g.drawDashedLine(Line<float>(x, plot.getY(), x, plot.getBottom()), dash, 2, 1.f);
-        auto hnd = Rectangle<float>(x - 6.f, plot.getCentreY() - 18.f, 12.f, 36.f);
-        g.setColour(dragging == i - 1 ? ui::amber : ui::ink);
-        g.fillRect(hnd);
-        g.setColour(ui::ground.withAlpha(0.6f));
-        for (int k = 0; k < 3; ++k) g.fillRect(hnd.getX() + 3.f, hnd.getCentreY() - 5.f + k * 5.f, 6.f, 1.f);
+        Path l; l.startNewSubPath(x, plot.getY());
+        for (float y = plot.getY(); y < plot.getBottom(); y += 9.f) l.lineTo(x + (hash2(i, (int) y) - 0.5f) * 2.4f, y);
+        g.setColour(ui::cream.withAlpha(0.45f)); g.strokePath(l, PathStrokeType(1.f));
+        const auto hc = Point<float>(x, plot.getY() + plot.getHeight() * 0.55f);
+        drawEclipse(g, Rectangle<float>(hc.x - 15, hc.y - 15, 30, 30), 1.f, false, dragging == i - 1);
+        g.setColour(ui::cream); g.setFont(ui::bold(13.f));
+        g.drawText(hzLabel(xs[i - 1]) + " Hz", (int) x + 18, (int) hc.y - 9, 80, 18, Justification::centredLeft);
     }
 
-    // labels
-    g.setFont(ui::mono(11.f)); g.setColour(ui::muted);
-    g.drawText("TRASCINA I DIVISORI  -  5 FASCE", plot.reduced(14.f, 12.f).toNearestInt(), Justification::topLeft);
-    const float freqs[] = { 20, 100, 500, 1000, 5000, 10000 };
+    // axis
+    g.setFont(ui::text(11.f)); g.setColour(ui::cream.withAlpha(0.5f));
+    const float freqs[] = { 20, 50, 100, 200, 500, 1000, 2000, 5000, 10000 };
     for (auto f : freqs)
         g.drawText(f >= 1000 ? String((int) f / 1000) + "k" : String((int) f),
-                   Rectangle<float>(freqToX(f) + 6.f, plot.getBottom() + 6.f, 60.f, 16.f).toNearestInt(), Justification::left);
-    g.drawText("20k Hz", Rectangle<float>(plot.getRight() - 66.f, plot.getBottom() + 6.f, 60.f, 16.f).toNearestInt(), Justification::right);
+                   Rectangle<float>(freqToX(f) + 3.f, plot.getBottom() + 5.f, 50.f, 15.f).toNearestInt(), Justification::left);
+    g.drawText("Hz", Rectangle<float>(plot.getRight() - 30.f, plot.getBottom() + 5.f, 30.f, 15.f).toNearestInt(), Justification::right);
 }
 
 int SpectrumView::handleAt(Point<float> p) const
@@ -506,57 +697,63 @@ int SpectrumView::handleAt(Point<float> p) const
     for (int i = 0; i < 4; ++i)
     {
         const float x = freqToX(proc.apvts.getRawParameterValue(ids::xover(i))->load());
-        if (std::abs(p.x - x) < 10.f && plot.contains(p)) return i;
+        if (std::abs(p.x - x) < 14.f && plot.contains(p)) return i;
     }
     return -1;
 }
-
-void SpectrumView::mouseMove(const MouseEvent& e)
-{
-    setMouseCursor(handleAt(e.position) >= 0 ? MouseCursor::LeftRightResizeCursor : MouseCursor::NormalCursor);
-}
-
+void SpectrumView::mouseMove(const MouseEvent& e) { setMouseCursor(handleAt(e.position) >= 0 ? MouseCursor::LeftRightResizeCursor : MouseCursor::PointingHandCursor); }
 void SpectrumView::mouseDown(const MouseEvent& e)
 {
     dragging = handleAt(e.position);
-    if (dragging >= 0)
-    {
-        if (auto* prm = proc.apvts.getParameter(ids::xover(dragging))) prm->beginChangeGesture();
-        return;
-    }
+    if (dragging >= 0) { if (auto* prm = proc.apvts.getParameter(ids::xover(dragging))) prm->beginChangeGesture(); return; }
     const float f = xToFreq(e.position.x);
-    float xs[4]; for (int i = 0; i < 4; ++i) xs[i] = proc.apvts.getRawParameterValue(ids::xover(i))->load();
-    std::sort(xs, xs + 4);
+    float xs[4]; sortedX(xs);
     int b = 0; while (b < 4 && f >= xs[b]) ++b;
     if (onBandClicked) onBandClicked(b);
 }
-
 void SpectrumView::mouseDrag(const MouseEvent& e)
 {
     if (dragging < 0) return;
     float xs[4]; for (int i = 0; i < 4; ++i) xs[i] = proc.apvts.getRawParameterValue(ids::xover(i))->load();
     const float lo = dragging > 0 ? xs[dragging - 1] * 1.15f : 40.f;
     const float hi = dragging < 3 ? xs[dragging + 1] / 1.15f : 18000.f;
-    const float f = jlimit(lo, hi, xToFreq(e.position.x));
-    if (auto* prm = proc.apvts.getParameter(ids::xover(dragging))) prm->setValueNotifyingHost(prm->convertTo0to1(f));
+    if (auto* prm = proc.apvts.getParameter(ids::xover(dragging))) prm->setValueNotifyingHost(prm->convertTo0to1(jlimit(lo, hi, xToFreq(e.position.x))));
     repaint();
 }
-
 void SpectrumView::mouseUp(const MouseEvent&)
 {
-    if (dragging >= 0)
-        if (auto* prm = proc.apvts.getParameter(ids::xover(dragging))) prm->endChangeGesture();
+    if (dragging >= 0) if (auto* prm = proc.apvts.getParameter(ids::xover(dragging))) prm->endChangeGesture();
     dragging = -1;
 }
 
-// ================================================================== band panel
-BandPanel::BandPanel(StrataProcessor& p, int b) : proc(p), band(b)
+// ================================================================== band column
+BandColumn::BandColumn(StrataProcessor& p, int b)
+    : proc(p), band(b),
+      value(p.apvts, [this] { return mainParam(); }, [this](int i)
+      {
+          switch ((int) proc.apvts.getRawParameterValue(ids::band(band, "mode"))->load())
+          {
+              case strata::Speed:   return labels::speedLabels()[i];
+              case strata::Layers:  return "+" + String(i) + "/8";
+              case strata::Slicer:  return labels::patterns()[i];
+              case strata::Stutter: return labels::stutters()[i];
+              case strata::Scratch: return labels::scratches()[i];
+              default: return String();
+          }
+      })
 {
-    const auto names = labels::modeShort();
-    for (int m = 0; m < strata::NumModes; ++m)
+    const StringArray tips {
+        String::fromUTF8("VELOCITÀ: la fascia suona più lenta, più veloce o al contrario, senza cambiare intonazione."),
+        "STRATI: la fascia arriva in ritardo di qualche ottavo, sempre a tempo.",
+        "SLICER: la battuta viene tagliata in 8 fette che la fascia suona in un altro ordine.",
+        "STUTTER: la fascia ripete un frammento all'inizio di ogni battuta.",
+        "SCRATCH: la testina della fascia va avanti e indietro come un vinile." };
+    const auto names = StringArray { String::fromUTF8("velocità"), "strati", "slicer", "stutter", "scratch" };
+    for (int m = 0; m < 5; ++m)
     {
-        auto* c = chips.add(new TextButton(names[m]));
-        c->getProperties().set("fs", 10.0);
+        auto* c = modes.add(new TextButton(names[m]));
+        c->getProperties().set("style", "word"); c->getProperties().set("fs", 14.0);
+        c->setTooltip(tips[m]);
         c->onClick = [this, m]
         {
             if (auto* prm = proc.apvts.getParameter(ids::band(band, "mode"))) prm->setValueNotifyingHost(prm->convertTo0to1((float) m));
@@ -564,128 +761,112 @@ BandPanel::BandPanel(StrataProcessor& p, int b) : proc(p), band(b)
         };
         addAndMakeVisible(c);
     }
+    value.setTooltip(String::fromUTF8("Trascina su/giù (o usa la rotella) per cambiare il valore. Doppio clic: valore iniziale."));
+    addAndMakeVisible(value);
+    rate = std::make_unique<DragValue>(p.apvts, [this] { return ids::band(band, "scrDepth"); }, [](int i) { return String(10 + i) + " ms"; });
+    rate->font = ui::bold(15.f); rate->colour = ui::cream.withAlpha(0.8f);
+    rate->setTooltip(String::fromUTF8("Profondità dello scratch: quanto la testina si allontana. Trascina su/giù."));
+    addChildComponent(*rate);
+
     knob.setSliderStyle(Slider::RotaryHorizontalVerticalDrag);
     knob.setTextBoxStyle(Slider::NoTextBox, false, 0, 0);
+    knob.setTooltip("Volume della fascia (doppio clic: 0 dB).");
     knob.onDragStart = [this] { if (onSelect) onSelect(band); };
     addAndMakeVisible(knob);
-    for (auto* btn : { &muteBtn, &soloBtn, &lockBtn }) { btn->setClickingTogglesState(true); addAndMakeVisible(btn); }
+    knobAtt = std::make_unique<AudioProcessorValueTreeState::SliderAttachment>(p.apvts, ids::band(band, "gain"), knob);
+    knob.setDoubleClickReturnValue(true, 0.0);
+
+    for (auto* bt : { &muteBtn, &soloBtn, &lockBtn }) { bt->setClickingTogglesState(true); bt->getProperties().set("fs", 12.0); addAndMakeVisible(bt); }
     lockBtn.getProperties().set("icon", "lock");
-    lockBtn.setTooltip("Blocca la fascia quando tiri i dadi");
-    muteAtt = std::make_unique<AudioProcessorValueTreeState::ButtonAttachment>(proc.apvts, ids::band(band, "mute"), muteBtn);
-    soloAtt = std::make_unique<AudioProcessorValueTreeState::ButtonAttachment>(proc.apvts, ids::band(band, "solo"), soloBtn);
+    muteBtn.setTooltip("Mute: spegne questa fascia.");
+    soloBtn.setTooltip("Solo: senti solo questa fascia (anche i suoi transienti).");
+    lockBtn.setTooltip("Blocca la fascia: il dado non la cambia.");
+    muteAtt = std::make_unique<AudioProcessorValueTreeState::ButtonAttachment>(p.apvts, ids::band(band, "mute"), muteBtn);
+    soloAtt = std::make_unique<AudioProcessorValueTreeState::ButtonAttachment>(p.apvts, ids::band(band, "solo"), soloBtn);
     refresh();
 }
 
-void BandPanel::bindKnob(int mode)
-{
-    knobAtt.reset();
-    const char* id = "speed";
-    switch (mode)
-    {
-        case strata::Layers:  id = "offset"; break;
-        case strata::Slicer:  id = "pattern"; break;
-        case strata::Stutter: id = "stutter"; break;
-        case strata::Scratch: id = "scrDepth"; break;
-        default: break;
-    }
-    knobAtt = std::make_unique<AudioProcessorValueTreeState::SliderAttachment>(proc.apvts, ids::band(band, id), knob);
-    boundMode = mode;
-}
-
-void BandPanel::refresh()
-{
-    const int mode = (int) proc.apvts.getRawParameterValue(ids::band(band, "mode"))->load();
-    if (mode != boundMode) bindKnob(mode);
-    for (int m = 0; m < chips.size(); ++m) chips[m]->setToggleState(m == mode, dontSendNotification);
-    repaint();
-}
-
-String BandPanel::valueText() const
-{
-    auto v = [this](const char* n) { return proc.apvts.getRawParameterValue(ids::band(band, n))->load(); };
-    switch ((int) v("mode"))
-    {
-        case strata::Speed:   { const float s = v("speed"); return String::fromUTF8("×") + String(s, 2); }
-        case strata::Layers:  return "+" + String((int) v("offset")) + "/8";
-        case strata::Slicer:  return labels::patterns()[(int) v("pattern")];
-        case strata::Stutter: return labels::stutters()[(int) v("stutter")];
-        case strata::Scratch: return labels::scratches()[(int) v("scrRate")] + String::fromUTF8(" · ") + String((int) v("scrDepth")) + "ms";
-        default: return {};
-    }
-}
-
-String BandPanel::hintText() const
+String BandColumn::mainParam() const
 {
     switch ((int) proc.apvts.getRawParameterValue(ids::band(band, "mode"))->load())
     {
-        case strata::Speed:   return String::fromUTF8("velocità di lettura");
-        case strata::Layers:  return "ritardo a griglia";
-        case strata::Slicer:  return "ordine delle fette";
-        case strata::Stutter: return "lunghezza ripetizione";
-        case strata::Scratch: return String::fromUTF8("clicca: velocità");
-        default: return {};
+        case strata::Layers:  return ids::band(band, "offset");
+        case strata::Slicer:  return ids::band(band, "pattern");
+        case strata::Stutter: return ids::band(band, "stutter");
+        case strata::Scratch: return ids::band(band, "scrRate");
+        default: return ids::band(band, "speed");
     }
 }
 
-void BandPanel::resized()
+void BandColumn::refresh()
 {
-    auto r = getLocalBounds().reduced(12);
-    r.removeFromTop(30);
-    r.removeFromTop(8);
-    // chips flow
-    int x = r.getX(), y = r.getY();
-    for (auto* c : chips)
-    {
-        const int w = (int) ui::mono(10.f).getStringWidthFloat(c->getButtonText()) + 14;
-        if (x + w > r.getRight()) { x = r.getX(); y += 30; }
-        c->setBounds(x, y, w, 26);
-        x += w + 4;
-    }
-    r.setTop(y + 26 + 12);
-    mapArea = r.removeFromTop(64);
-    r.removeFromTop(12);
-    auto valueRow = r.removeFromTop(46);
-    knob.setBounds(valueRow.removeFromRight(46));
-    valueArea = valueRow;
-    r.removeFromTop(12);
-    auto btns = r.removeFromTop(28);
-    const int bw = (btns.getWidth() - 8) / 3;
-    muteBtn.setBounds(btns.removeFromLeft(bw)); btns.removeFromLeft(4);
-    soloBtn.setBounds(btns.removeFromLeft(bw)); btns.removeFromLeft(4);
-    lockBtn.setBounds(btns);
+    auto v = [this](const char* n) { return proc.apvts.getRawParameterValue(ids::band(band, n))->load(); };
+    const int mode = (int) v("mode");
+    for (int m = 0; m < modes.size(); ++m) modes[m]->setToggleState(m == mode, dontSendNotification);
+    rate->setVisible(mode == strata::Scratch);
+    int64 h = mode;
+    for (auto n : { "speed", "offset", "pattern", "stutter", "scrRate", "scrDepth", "gain", "mute", "solo" }) h = h * 31 + (int64) (v(n) * 100);
+    for (int i = 0; i < 4; ++i) h = h * 31 + (int64) proc.apvts.getRawParameterValue(ids::xover(i))->load();
+    h = h * 31 + (selected ? 1 : 0) + proc.apvts.getRawParameterValue(ids::cycle)->load() * 7;
+    if (h != lastHash) { lastHash = h; value.repaint(); rate->repaint(); repaint(); }
 }
 
-void BandPanel::paint(Graphics& g)
+void BandColumn::resized()
+{
+    auto r = getLocalBounds().reduced(10, 6);
+    r.removeFromTop(66);
+    auto mid = r.removeFromTop(118);
+    auto words = mid.removeFromLeft(84);
+    for (int m = 0; m < modes.size(); ++m) modes[m]->setBounds(words.getX(), words.getY() + m * 23, 84, 23);
+    mapArea = mid.withTrimmedLeft(8).reduced(0, 6);
+    r.removeFromTop(8);
+    auto row = r.removeFromTop(66);
+    knob.setBounds(row.removeFromRight(66));
+    value.setBounds(row.removeFromTop(38));
+    rate->setBounds(row.removeFromTop(24).withWidth(110));
+    r.removeFromTop(4);
+    auto btns = r.removeFromTop(28);
+    muteBtn.setBounds(btns.removeFromLeft(34)); btns.removeFromLeft(6);
+    soloBtn.setBounds(btns.removeFromLeft(34)); btns.removeFromLeft(6);
+    lockBtn.setBounds(btns.removeFromLeft(34));
+}
+
+void BandColumn::paint(Graphics& g)
 {
     auto b = getLocalBounds().toFloat();
-    drawPanel(g, b, selected, selected);
-
+    const Colour bc = ui::bandColour(band);
+    if (selected)
+    {
+        ColourGradient gl(bc.withAlpha(0.18f), b.getCentreX(), b.getY() + 40, bc.withAlpha(0.f), b.getCentreX(), b.getBottom() + 60, true);
+        g.setGradientFill(gl); g.fillEllipse(b.expanded(10.f, 0.f));
+        tile(g, darkGrain(), b.toNearestInt(), 0.9f);
+    }
+    // number + range
+    drawInk(g, String(band + 1), ui::display(70.f), Rectangle<int>(8, -6, 70, 78), selected ? bc : ui::cream, 0);
     float xs[4]; for (int i = 0; i < 4; ++i) xs[i] = proc.apvts.getRawParameterValue(ids::xover(i))->load();
     std::sort(xs, xs + 4);
     const float lo = band == 0 ? 20.f : xs[band - 1], hi = band == 4 ? 20000.f : xs[band];
-    auto top = getLocalBounds().reduced(12).removeFromTop(30);
-    g.setColour(ui::ink); g.setFont(ui::display(26.f));
-    g.drawText("B" + String(band + 1), top, Justification::centredLeft);
-    g.setColour(ui::muted); g.setFont(ui::mono(11.f));
-    g.drawText(hzLabel(lo) + String::fromUTF8("–") + hzLabel(hi) + " Hz", top, Justification::centredRight);
+    g.setColour(ui::cream); g.setFont(ui::bold(15.f));
+    g.drawText(hzLabel(lo) + String::fromUTF8(" – ") + hzLabel(hi), 74, 14, getWidth() - 82, 18, Justification::centredRight);
+    g.setColour(ui::cream.withAlpha(0.5f)); g.setFont(ui::text(11.f));
+    g.drawText("Hz", 74, 32, getWidth() - 82, 14, Justification::centredRight);
 
-    // playhead map: where this band reads during one bar
+    // playhead map as stipple columns
     strata::Settings s;
     auto v = [this](const char* n) { return proc.apvts.getRawParameterValue(ids::band(band, n))->load(); };
     auto& bs = s.band[0];
-    bs.mode = (int) v("mode"); bs.speed = v("speed"); bs.offsetEighths = (int) v("offset");
-    bs.pattern = (int) v("pattern"); bs.stutterIdx = (int) v("stutter"); bs.scratchIdx = (int) v("scrRate");
-    bs.scratchDepthMs = v("scrDepth");
+    bs.mode = (int) v("mode"); bs.speed = labels::speedValues()[(size_t) jlimit(0, 12, (int) v("speed"))];
+    bs.offsetEighths = (int) v("offset"); bs.pattern = (int) v("pattern"); bs.stutterIdx = (int) v("stutter");
+    bs.scratchIdx = (int) v("scrRate"); bs.scratchDepthMs = v("scrDepth");
     const int cyc[4] = { 1, 2, 4, 8 };
     s.cycleBars = cyc[jlimit(0, 3, (int) proc.apvts.getRawParameterValue(ids::cycle)->load())];
     const double bpm = proc.hostBpm.load(), bar = 4.0, t0 = 64.0;
     const int steps = 16;
-    const float gap = 3.f, bw = ((float) mapArea.getWidth() - gap * (steps - 1)) / steps;
+    const float gap = 2.f, bw = ((float) mapArea.getWidth() - gap * (steps - 1)) / steps;
     double srcs[16], mn = 1e9, mx = -1e9;
     for (int i = 0; i < steps; ++i)
     {
-        const double t = t0 + (i + 0.5) * bar / steps;
-        srcs[i] = strata::sourcePosition(bs, s, t, bpm) - t0;
+        srcs[i] = strata::sourcePosition(bs, s, t0 + (i + 0.5) * bar / steps, bpm) - t0;
         mn = std::min(mn, srcs[i]); mx = std::max(mx, srcs[i]);
     }
     mn = std::min(mn, -0.25); mx = std::max(mx, mn + bar * 0.5);
@@ -694,398 +875,438 @@ void BandPanel::paint(Graphics& g)
         const float rel = (float) jlimit(0.06, 1.0, 0.1 + 0.9 * (srcs[i] - mn) / (mx - mn));
         const float h = rel * (float) mapArea.getHeight();
         auto col = Rectangle<float>((float) mapArea.getX() + i * (bw + gap), (float) mapArea.getBottom() - h, bw, h);
-        halftoneRect(g, col, 4.f, [](float, float fy) { return 0.25f + 0.75f * std::pow(1.f - fy, 1.4f); }, ui::ink);
+        stipple(g, col, [](float, float fy) { return 0.25f + 0.75f * (1.f - fy); }, ui::cream, band * 100 + i, 0.8f);
+        g.setColour(ui::prism((float) i / 15.f)); g.fillRect(col.getX(), col.getY() - 1.5f, col.getWidth(), 1.5f);
     }
-    g.setColour(ui::ink.withAlpha(0.2f));
-    g.fillRect((float) mapArea.getX(), (float) mapArea.getBottom() + 2.f, (float) mapArea.getWidth(), 1.f);
+    g.setColour(ui::cream.withAlpha(0.5f)); g.setFont(ui::text(10.f));
+    g.drawText("dove legge, in una battuta", mapArea.getX(), mapArea.getBottom() + 2, mapArea.getWidth(), 13, Justification::centredLeft);
 
-    g.setColour(ui::ink); g.setFont(ui::monoSemi(20.f));
-    g.drawText(valueText(), valueArea.withTrimmedBottom(16), Justification::bottomLeft, true);
-    g.setColour(ui::muted); g.setFont(ui::mono(10.f));
-    g.drawText(hintText(), valueArea.withTrimmedTop(30), Justification::topLeft, true);
+    // knob caption
+    const float gdb = v("gain");
+    g.setColour(ui::cream); g.setFont(ui::bold(13.f));
+    g.drawText(gdb <= -59.9f ? String::fromUTF8("−∞") : (gdb > 0 ? "+" : "") + String(gdb, 1) + " dB", knob.getX() - 10, knob.getBottom() - 4, knob.getWidth() + 20, 16, Justification::centred);
+    g.setColour(ui::cream.withAlpha(0.5f)); g.setFont(ui::text(10.f));
+    g.drawText("volume", knob.getX() - 10, knob.getBottom() + 11, knob.getWidth() + 20, 13, Justification::centred);
 }
 
-void BandPanel::mouseUp(const MouseEvent& e)
-{
-    if (onSelect) onSelect(band);
-    if (valueArea.contains(e.getPosition()) &&
-        (int) proc.apvts.getRawParameterValue(ids::band(band, "mode"))->load() == strata::Scratch)
-    {
-        auto* prm = proc.apvts.getParameter(ids::band(band, "scrRate"));
-        const int cur = (int) proc.apvts.getRawParameterValue(ids::band(band, "scrRate"))->load();
-        prm->setValueNotifyingHost(prm->convertTo0to1((float) ((cur + 1) % 5)));
-    }
-}
+void BandColumn::mouseDown(const MouseEvent&) { if (onSelect) onSelect(band); }
 
-// ================================================================== pages
+// ================================================================== TIME page
 TimePage::TimePage(StrataProcessor& p) : proc(p), spectrum(p)
 {
     addAndMakeVisible(spectrum);
     spectrum.onBandClicked = [this](int b) { select(b); };
     for (int b = 0; b < 5; ++b)
     {
-        auto* pn = panels.add(new BandPanel(p, b));
-        pn->onSelect = [this](int bb) { select(bb); };
-        addAndMakeVisible(pn);
+        auto* c = columns.add(new BandColumn(p, b));
+        c->onSelect = [this](int bb) { select(bb); };
+        addAndMakeVisible(c);
     }
     select(1);
 }
 
 void TimePage::select(int b)
 {
+    sel = b;
     spectrum.selected = b;
-    for (int i = 0; i < panels.size(); ++i) { panels[i]->selected = (i == b); panels[i]->repaint(); }
+    for (int i = 0; i < columns.size(); ++i) { columns[i]->selected = (i == b); columns[i]->refresh(); }
     spectrum.repaint();
 }
 
 void TimePage::resized()
 {
-    spectrum.setBounds(24, 16, 1152, 330);
-    const int w = (1152 - 32) / 5;
-    for (int b = 0; b < 5; ++b) panels[b]->setBounds(24 + b * (w + 8), 358, w, 310);
+    spectrum.setBounds(24, 8, 1152, 318);
+    const float angles[5] = { -0.7f, 0.45f, -0.25f, 0.6f, -0.5f };
+    const int w = 226;
+    for (int b = 0; b < 5; ++b)
+    {
+        auto* c = columns[b];
+        c->setBounds(24 + b * (w + 5), 338, w, 300);
+        c->setTransform(AffineTransform::rotation(degreesToRadians(angles[b]), (float) c->getBounds().getCentreX(), (float) c->getBounds().getCentreY()));
+    }
 }
 
 void TimePage::paint(Graphics&) {}
-void TimePage::tick() { spectrum.tick(); for (auto* pn : panels) pn->refresh(); }
-std::array<bool, 5> TimePage::locks() const { std::array<bool, 5> l {}; for (int i = 0; i < 5; ++i) l[(size_t) i] = panels[i]->locked(); return l; }
+void TimePage::tick() { spectrum.tick(); for (auto* c : columns) c->refresh(); }
+std::array<bool, 5> TimePage::locks() const { std::array<bool, 5> l {}; for (int i = 0; i < 5; ++i) l[(size_t) i] = columns[i]->locked(); return l; }
 
-// ================================================================== MATTER widgets
-Knob::Knob(AudioProcessorValueTreeState& st, const String& id, const String& cap, std::function<String(float)> f)
-    : caption(cap), fmt(std::move(f))
+// ================================================================== MATTER: cards
+Card::Card(StrataProcessor& p, const String& t, const String& l, const String& on, float angleDeg, int sd)
+    : proc(p), angle(angleDeg), title(t), layers(l), onId(on), seed(sd)
 {
-    slider.setSliderStyle(Slider::RotaryHorizontalVerticalDrag);
-    slider.setTextBoxStyle(Slider::NoTextBox, false, 0, 0);
-    slider.onValueChange = [this] { repaint(); };
-    addAndMakeVisible(slider);
-    att = std::make_unique<AudioProcessorValueTreeState::SliderAttachment>(st, id, slider);
+    onBtn.setClickingTogglesState(true);
+    onBtn.getProperties().set("paper", true); onBtn.getProperties().set("redOn", true); onBtn.getProperties().set("fs", 13.0);
+    onBtn.setTooltip("Accende / spegne il modulo.");
+    onBtn.onClick = [this] { repaint(); };
+    addAndMakeVisible(onBtn);
+    onAtt = std::make_unique<AudioProcessorValueTreeState::ButtonAttachment>(p.apvts, on, onBtn);
 }
-void Knob::resized() { slider.setBounds(getLocalBounds().removeFromTop(46).withSizeKeepingCentre(46, 46)); }
-void Knob::paint(Graphics& g)
-{
-    auto r = getLocalBounds(); r.removeFromTop(48);
-    g.setColour(ui::ink); g.setFont(ui::mono(11.f));
-    g.drawText(fmt((float) slider.getValue()), r.removeFromTop(16), Justification::centred);
-    g.setColour(ui::muted); g.setFont(ui::mono(9.f));
-    g.drawText(caption, r.removeFromTop(14), Justification::centred);
-}
+bool Card::isOn() const { return proc.apvts.getRawParameterValue(onId)->load() > 0.5f; }
+void Card::setChoice(const String& id, int v) { if (auto* prm = proc.apvts.getParameter(id)) prm->setValueNotifyingHost(prm->convertTo0to1((float) v)); repaint(); }
 
-void KeysView::paint(Graphics& g)
+void Card::paint(Graphics& g)
 {
-    const int root = (int) proc.apvts.getRawParameterValue("intona_root")->load();
-    const auto& ch = strata::chordTable()[(size_t) jlimit(0, 7, (int) proc.apvts.getRawParameterValue("intona_chord")->load())];
-    const bool black[12] = { 0,1,0,1,0,0,1,0,1,0,1,0 };
-    const float w = (float) getWidth() / 12.f;
-    for (int i = 0; i < 12; ++i)
+    auto r = getLocalBounds().toFloat().reduced(6.f);
+    // shadow + torn paper
+    g.setColour(Colours::black.withAlpha(0.55f));
+    g.fillPath(roughRect(r.translated(6.f, 8.f), seed + 1, 2.5f));
+    auto paper = roughRect(r, seed, 2.2f);
+    g.setColour(ui::cream); g.fillPath(paper);
     {
-        auto r = Rectangle<float>(i * w, 0, w - 2.f, (float) getHeight());
-        const int pc = ((i - root) % 12 + 12) % 12;
-        g.setColour(ch[(size_t) pc] ? ui::ink : (black[i] ? Colour(0xff1A1916) : ui::ground));
-        g.fillRect(r);
-        g.setColour(i == root ? ui::amber : ui::line2);
-        g.drawRect(r, i == root ? 2.f : 1.f);
-        g.setColour(ch[(size_t) pc] ? ui::ground : ui::muted);
-        g.setFont(ui::mono(9.f));
-        g.drawText(labels::notes()[i], r.removeFromBottom(16.f).toNearestInt(), Justification::centred);
+        Graphics::ScopedSaveState s(g);
+        g.reduceClipRegion(paper);
+        // maroon liquid stain in a corner (moodboard marble)
+        halftone(g, Rectangle<float>(r.getRight() - 150.f, r.getBottom() - 110.f, 160.f, 120.f), 5.f, [this](float fx, float fy) {
+            const float l = liquid(fx * 1.5f + seed, fy * 1.2f);
+            return std::pow(0.5f + 0.5f * std::sin(l * 14.f), 3.f) * (fx * fy); }, ui::maroon.withAlpha(0.45f));
+        tile(g, paperGrain(), r.toNearestInt(), 1.f);
+    }
+    auto head = getLocalBounds().reduced(20, 14).removeFromTop(40);
+    drawInk(g, title, ui::display(32.f), head.withWidth(getWidth() - 120), ui::ink, 0);
+    g.setColour(ui::ink.withAlpha(0.55f)); g.setFont(ui::text(11.f));
+    const int tw = (int) ui::display(32.f).getStringWidthFloat(title);
+    g.drawText(layers, head.withTrimmedLeft(tw + 12).withWidth(120), Justification::centredLeft);
+    paintBody(g);
+    if (! isOn())
+    {
+        g.setColour(ui::ink.withAlpha(0.28f));
+        g.fillPath(paper);
     }
 }
-void KeysView::mouseUp(const MouseEvent& e)
+
+namespace
 {
-    const int i = jlimit(0, 11, (int) (e.position.x / ((float) getWidth() / 12.f)));
-    if (auto* prm = proc.apvts.getParameter("intona_root")) prm->setValueNotifyingHost(prm->convertTo0to1((float) i));
-    repaint();
+TextButton* word(Component& parent, OwnedArray<TextButton>& arr, const String& text, float fs, bool paper)
+{
+    auto* b = arr.add(new TextButton(text));
+    b->getProperties().set("style", "word"); b->getProperties().set("fs", fs); b->getProperties().set("paper", paper);
+    parent.addAndMakeVisible(b);
+    return b;
 }
 
-void StepGrid::paint(Graphics& g)
+struct IntonaCard : public Card
 {
-    const float gap = 4.f, w = ((float) getWidth() - gap * 15.f) / 16.f;
-    const int playing = proc.dadiStep.load();
-    const bool on = proc.apvts.getRawParameterValue("dadi_on")->load() > 0.5f;
-    const auto glyph = labels::dadiGlyph();
-    for (int i = 0; i < 16; ++i)
+    struct Keys : public Component, public SettableTooltipClient
     {
-        auto r = Rectangle<float>(i * (w + gap), 0, w, (float) getHeight() - 8.f);
-        const int op = (int) proc.apvts.getRawParameterValue("dadi_s" + String(i + 1))->load();
-        const bool locked = proc.dadiLocks[(size_t) i].load();
-        g.setColour(op == 0 ? ui::ground : ui::ink); g.fillRect(r);
-        g.setColour(locked ? ui::amber : ui::line2); g.drawRect(r, locked ? 2.f : 1.f);
-        g.setColour(op == 0 ? ui::muted : ui::ground);
-        g.setFont(ui::monoSemi(15.f));
-        g.drawText(glyph[op], r.toNearestInt(), Justification::centred);
-        if (locked) { g.setFont(ui::mono(8.f)); g.drawText("LOCK", r.removeFromBottom(16.f).toNearestInt(), Justification::centred); }
-        if (on && i == playing) { g.setColour(ui::amber); g.fillRect(r.getX(), (float) getHeight() - 4.f, w, 4.f); }
-        if ((i % 4) == 0) { g.setColour(ui::muted); g.setFont(ui::mono(8.f)); }
+        explicit Keys(StrataProcessor& p) : proc(p) {}
+        void paint(Graphics& g) override
+        {
+            const int root = (int) proc.apvts.getRawParameterValue("intona_root")->load();
+            const auto& ch = strata::chordTable()[(size_t) jlimit(0, 7, (int) proc.apvts.getRawParameterValue("intona_chord")->load())];
+            const float w = (float) getWidth() / 12.f;
+            for (int i = 0; i < 12; ++i)
+            {
+                auto r = Rectangle<float>(i * w + 1.f, 0, w - 2.f, (float) getHeight());
+                const int pc = ((i - root) % 12 + 12) % 12;
+                const bool on = ch[(size_t) pc];
+                if (on) { g.setColour(i == root ? ui::red : ui::ink); g.fillPath(roughRect(r, i * 7, 0.8f)); }
+                else { g.setColour(ui::ink.withAlpha(0.35f)); g.strokePath(roughRect(r, i * 7, 0.8f), PathStrokeType(1.f)); }
+                g.setColour(on ? ui::cream : ui::ink.withAlpha(0.6f)); g.setFont(ui::bold(11.f));
+                g.drawText(labels::notes()[i], r.removeFromBottom(18.f).toNearestInt(), Justification::centred);
+            }
+        }
+        void mouseUp(const MouseEvent& e) override
+        {
+            const int i = jlimit(0, 11, (int) (e.position.x / ((float) getWidth() / 12.f)));
+            if (auto* prm = proc.apvts.getParameter("intona_root")) prm->setValueNotifyingHost(prm->convertTo0to1((float) i));
+            if (auto* c = findParentComponentOfClass<Card>()) c->repaint();
+        }
+        StrataProcessor& proc;
+    };
+    IntonaCard(StrataProcessor& p) : Card(p, "INTONA", "T . N", "intona_on", -1.4f, 11), keys(p)
+    {
+        keys.setTooltip("Clicca un tasto per scegliere la tonica. I tasti neri pieni sono le note dell'accordo.");
+        addAndMakeVisible(keys);
+        const auto cn = StringArray { "mag", "min", "min7", "maj7", "5", "sus4", "scala min", "scala mag" };
+        for (int i = 0; i < cn.size(); ++i)
+        {
+            auto* b = word(*this, chips, cn[i], 13.0f, true);
+            b->setTooltip("Accordo o scala su cui accordare il suono.");
+            b->onClick = [this, i] { setChoice("intona_chord", i); };
+        }
+        strength = std::make_unique<Knob>(p.apvts, "intona_str", "forza", [](float v) { return String((int) v) + "%"; }, true,
+                                          "Quanto il suono viene tirato sulle note dell'accordo.");
+        addAndMakeVisible(*strength);
     }
-}
-void StepGrid::mouseUp(const MouseEvent& e)
+    void resized() override
+    {
+        auto b = body();
+        keys.setBounds(b.removeFromTop(56));
+        b.removeFromTop(8);
+        for (int i = 0; i < chips.size(); ++i) chips[i]->setBounds(b.getX() + (i % 4) * 58, b.getY() + (i / 4) * 24, i >= 6 ? 76 : 56, 24);
+        strength->setBounds(b.getRight() - 78, b.getBottom() - 92, 78, 92);
+        onBtn.setBounds(getWidth() - 74, 22, 50, 28);
+    }
+    void paintBody(Graphics& g) override
+    {
+        const int root = (int) proc.apvts.getRawParameterValue("intona_root")->load(), chord = (int) proc.apvts.getRawParameterValue("intona_chord")->load();
+        for (int i = 0; i < chips.size(); ++i) chips[i]->setToggleState(i == chord, dontSendNotification);
+        auto b = body();
+        drawInk(g, labels::notes()[root] + labels::chordSuffix()[chord], ui::italic(40.f), Rectangle<int>(b.getX(), b.getBottom() - 56, 170, 56), ui::ink, 0);
+    }
+    Keys keys;
+    OwnedArray<TextButton> chips;
+    std::unique_ptr<Knob> strength;
+};
+
+struct MirrorCard : public Card
 {
-    const float w = (float) getWidth() / 16.f;
-    const int i = jlimit(0, 15, (int) (e.position.x / w));
-    if (e.mods.isPopupMenu() || e.mods.isAltDown() || e.mods.isCommandDown())
-        proc.dadiLocks[(size_t) i] = ! proc.dadiLocks[(size_t) i].load();
-    else if (auto* prm = proc.apvts.getParameter("dadi_s" + String(i + 1)))
+    MirrorCard(StrataProcessor& p) : Card(p, "SPECCHIO", "T . N . X", "mirror_on", 1.1f, 23)
     {
-        const int cur = (int) proc.apvts.getRawParameterValue("dadi_s" + String(i + 1))->load();
-        prm->setValueNotifyingHost(prm->convertTo0to1((float) ((cur + 1) % strata::NumDadiOps)));
+        pivot = std::make_unique<Knob>(p.apvts, "mirror_pivot", "pivot", [](float v) { return String((int) v) + " Hz"; }, true,
+                                       "Il punto attorno a cui lo spettro si ribalta: sotto diventa sopra.");
+        mix = std::make_unique<Knob>(p.apvts, "mirror_mix", "mix", [](float v) { return String((int) v) + "%"; }, true, "Quanto suono ribaltato mescolare all'originale.");
+        addAndMakeVisible(*pivot); addAndMakeVisible(*mix);
     }
-    repaint();
-}
+    void resized() override
+    {
+        auto b = body();
+        mix->setBounds(b.getRight() - 78, b.getBottom() - 92, 78, 92);
+        pivot->setBounds(b.getRight() - 160, b.getBottom() - 92, 78, 92);
+        onBtn.setBounds(getWidth() - 74, 22, 50, 28);
+    }
+    void paintBody(Graphics& g) override
+    {
+        auto b = body().toFloat();
+        auto area = b.removeFromTop(110.f);
+        const float piv = proc.apvts.getRawParameterValue("mirror_pivot")->load();
+        const float px = area.getX() + area.getWidth() * (std::log10(piv) - std::log10(20.f)) / 3.f;
+        // original (faint stipple) and mirrored (solid stipple)
+        stipple(g, area, [](float fx, float fy) { return fy > 1.f - 0.85f * std::exp(-std::pow((fx - 0.22f) / 0.13f, 2.f)) ? 0.25f : 0.f; }, ui::ink, 3, 0.9f);
+        const float pf = (px - area.getX()) / area.getWidth();
+        stipple(g, area, [pf](float fx, float fy) { const float mfx = 2.f * pf - fx; return fy > 1.f - 0.85f * std::exp(-std::pow((mfx - 0.22f) / 0.13f, 2.f)) ? 0.9f : 0.f; }, ui::ink, 4, 0.9f);
+        g.setColour(ui::red); g.fillRect(px - 1.f, area.getY(), 2.f, area.getHeight());
+        g.setColour(ui::ink); g.setFont(ui::text(12.f));
+        g.drawText(String::fromUTF8("grave ↔ acuto"), b.removeFromTop(20.f).toNearestInt(), Justification::centredLeft);
+    }
+    std::unique_ptr<Knob> pivot, mix;
+};
+
+struct CascCard : public Card
+{
+    CascCard(StrataProcessor& p) : Card(p, "CASCATA", "T . N", "casc_on", -0.8f, 37)
+    {
+        ms = std::make_unique<Knob>(p.apvts, "casc_ms", "tempo", [](float v) { return String((int) v) + " ms"; }, true, "Il ritardo massimo della cascata.");
+        fb = std::make_unique<Knob>(p.apvts, "casc_fb", "feedback", [](float v) { return String((int) v) + "%"; }, true, "Quante ripetizioni: più alto = code più lunghe.");
+        mx = std::make_unique<Knob>(p.apvts, "casc_mix", "mix", [](float v) { return String((int) v) + "%"; }, true, "Quanta cascata aggiungere.");
+        for (auto* k : { ms.get(), fb.get(), mx.get() }) addAndMakeVisible(k);
+        auto* a = word(*this, dirs, "acuti dopo", 13.f, true); a->setTooltip("I bassi arrivano subito, gli acuti cadono dopo."); a->onClick = [this] { setChoice("casc_dir", 0); };
+        auto* b = word(*this, dirs, "bassi dopo", 13.f, true); b->setTooltip("Gli acuti arrivano subito, i bassi cadono dopo."); b->onClick = [this] { setChoice("casc_dir", 1); };
+    }
+    void resized() override
+    {
+        auto b = body();
+        dirs[0]->setBounds(b.getX(), b.getY() + 100, 84, 24);
+        dirs[1]->setBounds(b.getX() + 92, b.getY() + 100, 84, 24);
+        int x = b.getRight() - 3 * 74;
+        for (auto* k : { ms.get(), fb.get(), mx.get() }) { k->setBounds(x, b.getBottom() - 92, 74, 92); x += 74; }
+        onBtn.setBounds(getWidth() - 74, 22, 50, 28);
+    }
+    void paintBody(Graphics& g) override
+    {
+        const bool high = proc.apvts.getRawParameterValue("casc_dir")->load() < 0.5f;
+        for (int i = 0; i < 2; ++i) dirs[i]->setToggleState((i == 0) == high, dontSendNotification);
+        auto area = body().toFloat().removeFromTop(94.f);
+        const float amt = proc.apvts.getRawParameterValue("casc_ms")->load() / 1000.f;
+        const float fbk = proc.apvts.getRawParameterValue("casc_fb")->load() / 95.f;
+        stipple(g, area, [=](float fx, float fy) {
+            const float x = high ? fx : 1.f - fx;
+            const float d = std::pow(x, 0.8f) * amt;
+            return (1.f - fy) < (0.06f + 0.94f * d) ? (0.35f + 0.65f * fbk) : 0.f; }, ui::ink, 9, 1.0f);
+    }
+    std::unique_ptr<Knob> ms, fb, mx;
+    OwnedArray<TextButton> dirs;
+};
+
+struct DadiCard : public Card
+{
+    struct Steps : public Component, public SettableTooltipClient
+    {
+        explicit Steps(StrataProcessor& p) : proc(p)
+        {
+            setTooltip(String::fromUTF8("Ogni casella è un sedicesimo. Trascina su/giù per cambiare la mutazione, tasto destro per bloccarla, doppio clic per tornare all'originale."));
+            setMouseCursor(MouseCursor::UpDownResizeCursor);
+        }
+        int cellAt(float x) const { return jlimit(0, 15, (int) (x / ((float) getWidth() / 16.f))); }
+        String id(int i) const { return "dadi_s" + String(i + 1); }
+        int op(int i) const { return (int) proc.apvts.getRawParameterValue(id(i))->load(); }
+        void setOp(int i, int v) { if (auto* prm = proc.apvts.getParameter(id(i))) prm->setValueNotifyingHost(prm->convertTo0to1((float) jlimit(0, strata::NumDadiOps - 1, v))); repaint(); }
+        void mouseDown(const MouseEvent& e) override
+        {
+            cell = cellAt(e.position.x); start = op(cell);
+            if (e.mods.isPopupMenu() || e.mods.isAltDown()) { proc.dadiLocks[(size_t) cell] = ! proc.dadiLocks[(size_t) cell].load(); cell = -1; repaint(); }
+        }
+        void mouseDrag(const MouseEvent& e) override { if (cell >= 0) setOp(cell, start - (int) std::round(e.getDistanceFromDragStartY() / 14.f)); }
+        void mouseDoubleClick(const MouseEvent& e) override { setOp(cellAt(e.position.x), 0); }
+        void mouseWheelMove(const MouseEvent& e, const MouseWheelDetails& w) override
+        {
+            acc += w.deltaY * 8.f;
+            if (std::abs(acc) >= 1.f) { const int c = cellAt(e.position.x); setOp(c, op(c) + (acc > 0 ? 1 : -1)); acc = 0.f; }
+        }
+        void paint(Graphics& g) override
+        {
+            const float gap = 5.f, w = ((float) getWidth() - gap * 15.f) / 16.f;
+            const int playing = proc.dadiStep.load();
+            const bool on = proc.apvts.getRawParameterValue("dadi_on")->load() > 0.5f;
+            const auto glyph = labels::dadiGlyph();
+            for (int i = 0; i < 16; ++i)
+            {
+                auto r = Rectangle<float>(i * (w + gap), 0, w, (float) getHeight() - 10.f);
+                const int o = op(i);
+                const bool locked = proc.dadiLocks[(size_t) i].load();
+                auto path = roughRect(r, i * 13 + 5, 1.0f);
+                if (o == 0) { g.setColour(ui::ink.withAlpha(0.35f)); g.strokePath(path, PathStrokeType(1.f)); }
+                else { g.setColour(ui::ink); g.fillPath(path); }
+                // ink level = which mutation (height of a little bar)
+                g.setColour(o == 0 ? ui::ink.withAlpha(0.6f) : ui::cream);
+                g.setFont(ui::display(20.f));
+                g.drawText(glyph[o], r.withTrimmedBottom(18).toNearestInt(), Justification::centred);
+                g.setFont(ui::text(8.5f));
+                g.drawText(labels::dadiOps()[o].substring(0, 5).toLowerCase(), r.removeFromBottom(18.f).toNearestInt(), Justification::centred);
+                if (locked) { g.setColour(ui::red); g.drawEllipse(r.withSizeKeepingCentre(w + 4, w + 4).translated(0, -20), 2.f); }
+                if (on && i == playing) { g.setColour(ui::red); g.fillRect(r.getX(), (float) getHeight() - 6.f, w, 5.f); }
+            }
+        }
+        StrataProcessor& proc;
+        int cell = -1, start = 0; float acc = 0.f;
+    };
+    DadiCard(StrataProcessor& p) : Card(p, "DADI", "tutto", "dadi_on", 0.6f, 51), steps(p)
+    {
+        addAndMakeVisible(steps);
+        auto* a = word(*this, rates, "1/16", 13.f, true); a->setTooltip("Uno step ogni sedicesimo."); a->onClick = [this] { setChoice("dadi_rate", 0); };
+        auto* b = word(*this, rates, "1/8", 13.f, true); b->setTooltip("Uno step ogni ottavo (mutazioni più lunghe)."); b->onClick = [this] { setChoice("dadi_rate", 1); };
+        dice.getProperties().set("icon", "star"); dice.getProperties().set("paper", true); dice.getProperties().set("style", "none");
+        dice.setTooltip("Tira i dadi: nuove mutazioni sugli step non bloccati.");
+        dice.onClick = [this] { proc.randomizeDadi(); steps.repaint(); };
+        addAndMakeVisible(dice);
+        chaos = std::make_unique<Knob>(p.apvts, "dadi_chaos", "caos", [](float v) { return String((int) v) + "%"; }, true,
+                                       "Quanti step cambia il dado: 0% = nessuno, 100% = tutti.");
+        addAndMakeVisible(*chaos);
+    }
+    void resized() override
+    {
+        auto b = body();
+        steps.setBounds(b.removeFromTop(118));
+        b.removeFromTop(8);
+        rates[0]->setBounds(b.getX(), b.getY(), 50, 24);
+        rates[1]->setBounds(b.getX() + 56, b.getY(), 44, 24);
+        dice.setBounds(getWidth() - 74 - 70, 12, 50, 50);
+        chaos->setBounds(b.getRight() - 150, b.getY() - 4, 150, 56);
+        onBtn.setBounds(getWidth() - 74, 22, 50, 28);
+    }
+    void paintBody(Graphics& g) override
+    {
+        const int rate = (int) proc.apvts.getRawParameterValue("dadi_rate")->load();
+        for (int i = 0; i < 2; ++i) rates[i]->setToggleState(i == rate, dontSendNotification);
+        auto b = body(); b.removeFromTop(160);
+        g.setColour(ui::ink.withAlpha(0.65f)); g.setFont(ui::text(11.5f));
+        g.drawFittedText(String::fromUTF8("·  originale    M  specchio    ↓  ottava giù    A  alieno    F  freeze    R  reverse    S  stutter    K  scheletro"),
+                         b.removeFromTop(32), Justification::topLeft, 2);
+    }
+    Steps steps;
+    OwnedArray<TextButton> rates;
+    TextButton dice;
+    std::unique_ptr<Knob> chaos;
+};
+
+struct SuonaCard : public Card
+{
+    SuonaCard(StrataProcessor& p) : Card(p, "SUONA", "sidechain", "suona_on", 1.6f, 67)
+    {
+        mix = std::make_unique<Knob>(p.apvts, "suona_mix", "mix", [](float v) { return String((int) v) + "%"; }, true, "Quanto suono della traccia in sidechain.");
+        hits = std::make_unique<Knob>(p.apvts, "suona_hits", "colpi", [](float v) { return String((int) v) + "%"; }, true, "Quanto attacco originale della batteria tenere sopra.");
+        bands = std::make_unique<Knob>(p.apvts, "suona_bands", "bande", [](float v) { return labels::bandsN()[jlimit(0, 3, (int) std::round(v))]; }, true,
+                                       "Precisione: più bande = la forma della batteria viene copiata più fedelmente.");
+        for (auto* k : { mix.get(), hits.get(), bands.get() }) addAndMakeVisible(k);
+    }
+    void resized() override
+    {
+        auto b = body();
+        int x = b.getRight() - 3 * 74;
+        for (auto* k : { mix.get(), hits.get(), bands.get() }) { k->setBounds(x, b.getBottom() - 92, 74, 92); x += 74; }
+        onBtn.setBounds(getWidth() - 74, 22, 50, 28);
+    }
+    void paintBody(Graphics& g) override
+    {
+        auto b = body();
+        const bool con = proc.sidechainConnected.load();
+        const float db = 20.f * std::log10(proc.sidechainLevel.load() + 1e-6f);
+        g.setColour(ui::ink); g.setFont(ui::bold(14.f));
+        g.drawText(con ? (db > -70.f ? "sidechain: arriva segnale" : "sidechain: silenzio") : "sidechain: non collegato", b.removeFromTop(20), Justification::centredLeft);
+        auto bar = b.removeFromTop(16).toFloat();
+        const float fill = con ? jlimit(0.f, 1.f, (db + 70.f) / 70.f) : 0.f;
+        stipple(g, bar.withWidth(bar.getWidth() * fill), [](float fx, float) { return 0.3f + 0.7f * fx; }, ui::red, 5, 1.2f);
+        g.setColour(ui::ink.withAlpha(0.3f)); g.strokePath(roughRect(bar, 3, 0.6f), PathStrokeType(1.f));
+        b.removeFromTop(8);
+        g.setColour(ui::ink.withAlpha(0.7f)); g.setFont(ui::text(11.5f));
+        g.drawFittedText("La batteria suona un'altra traccia. In FL: \"Sidechain to this track\" dalla traccia sorgente, poi assegna l'ingresso sidechain di STRATA.",
+                         b.removeFromTop(48).withTrimmedRight(4), Justification::topLeft, 3);
+    }
+    std::unique_ptr<Knob> mix, hits, bands;
+};
+} // namespace
 
 // ================================================================== MATTER page
-TextButton& MatterPage::power(const String& id)
-{
-    auto* b = powers.add(new TextButton("ON"));
-    b->setClickingTogglesState(true);
-    b->getProperties().set("fs", 10.0);
-    addAndMakeVisible(b);
-    powerAtts.add(new BA(proc.apvts, id, *b));
-    powerIds.add(id);
-    b->onClick = [this] { repaint(); };
-    return *b;
-}
-
-void MatterPage::setChoice(const String& id, int v)
-{
-    if (auto* prm = proc.apvts.getParameter(id)) prm->setValueNotifyingHost(prm->convertTo0to1((float) v));
-    repaint();
-}
-
 MatterPage::MatterPage(StrataProcessor& p) : proc(p)
 {
     const char* idsL[3] = { ids::gT, ids::gN, ids::gX };
+    const char* tips[3] = { "Tonale: note e armoniche. Giù del tutto = spento.", "Rumore: aria, fruscio, texture.", "Transienti: colpi e attacchi." };
     for (int i = 0; i < 3; ++i)
     {
         faders[i].setSliderStyle(Slider::LinearVertical);
         faders[i].setTextBoxStyle(Slider::NoTextBox, false, 0, 0);
+        faders[i].setTooltip(tips[i]);
         addAndMakeVisible(faders[i]);
         faderAtt[i] = std::make_unique<AudioProcessorValueTreeState::SliderAttachment>(proc.apvts, idsL[i], faders[i]);
+        faders[i].setDoubleClickReturnValue(true, 0.0);
         faders[i].onValueChange = [this] { repaint(); };
     }
     dryBtn.setClickingTogglesState(true);
+    dryBtn.getProperties().set("fs", 13.0);
+    dryBtn.setTooltip("Acceso: i colpi saltano le fasce di TIME e restano secchi e a tempo.");
     addAndMakeVisible(dryBtn);
-    dryAtt = std::make_unique<BA>(proc.apvts, ids::transDry, dryBtn);
+    dryAtt = std::make_unique<AudioProcessorValueTreeState::ButtonAttachment>(proc.apvts, ids::transDry, dryBtn);
 
-    for (auto id : { "intona_on", "mirror_on", "casc_on", "dadi_on", "suona_on" }) power(id);
-
-    auto pctFmt = [](float v) { return String((int) std::round(v)) + "%"; };
-    auto& st = proc.apvts;
-    kStrength = std::make_unique<Knob>(st, "intona_str", "FORZA", pctFmt);
-    kPivot    = std::make_unique<Knob>(st, "mirror_pivot", "PIVOT", [](float v) { return String((int) v) + " Hz"; });
-    kMirMix   = std::make_unique<Knob>(st, "mirror_mix", "MIX", pctFmt);
-    kCascMs   = std::make_unique<Knob>(st, "casc_ms", "TEMPO", [](float v) { return String((int) v) + " ms"; });
-    kCascFb   = std::make_unique<Knob>(st, "casc_fb", "FEEDBACK", pctFmt);
-    kCascMix  = std::make_unique<Knob>(st, "casc_mix", "MIX", pctFmt);
-    kChaos    = std::make_unique<Knob>(st, "dadi_chaos", "CAOS", pctFmt);
-    kSuMix    = std::make_unique<Knob>(st, "suona_mix", "MIX", pctFmt);
-    kSuHits   = std::make_unique<Knob>(st, "suona_hits", "COLPI", pctFmt);
-    kSuBands  = std::make_unique<Knob>(st, "suona_bands", "BANDE", [](float v) { return labels::bandsN()[jlimit(0, 3, (int) std::round(v))]; });
-    for (auto* k : { kStrength.get(), kPivot.get(), kMirMix.get(), kCascMs.get(), kCascFb.get(), kCascMix.get(),
-                     kChaos.get(), kSuMix.get(), kSuHits.get(), kSuBands.get() })
-        addAndMakeVisible(k);
-
-    addAndMakeVisible(keys);
-    const auto cn = labels::chords();
-    for (int i = 0; i < cn.size(); ++i)
-    {
-        auto* c = chordChips.add(new TextButton(cn[i]));
-        c->getProperties().set("fs", 9.5);
-        c->onClick = [this, i] { setChoice("intona_chord", i); };
-        addAndMakeVisible(c);
-    }
-    for (int i = 0; i < 2; ++i)
-    {
-        auto* c = dirChips.add(new TextButton(i == 0 ? "ACUTI DOPO" : "BASSI DOPO"));
-        c->getProperties().set("fs", 9.5);
-        c->onClick = [this, i] { setChoice("casc_dir", i); };
-        addAndMakeVisible(c);
-        auto* r = rateChips.add(new TextButton(i == 0 ? "1/16" : "1/8"));
-        r->getProperties().set("fs", 9.5);
-        r->onClick = [this, i] { setChoice("dadi_rate", i); };
-        addAndMakeVisible(r);
-    }
-    addAndMakeVisible(steps);
-    diceBtn.getProperties().set("icon", "dice");
-    diceBtn.setTooltip("Rilancia gli step non bloccati");
-    diceBtn.onClick = [this] { proc.randomizeDadi(); steps.repaint(); };
-    addAndMakeVisible(diceBtn);
+    cards.add(new IntonaCard(p)); cards.add(new MirrorCard(p)); cards.add(new CascCard(p));
+    cards.add(new DadiCard(p)); cards.add(new SuonaCard(p));
+    for (auto* c : cards) addAndMakeVisible(c);
 }
 
 void MatterPage::resized()
 {
-    layerBox = { 24, 16, 300, 648 };
-    const int colW = (300 - 32 - 20) / 3;
-    for (int i = 0; i < 3; ++i)
-        faders[i].setBounds(layerBox.getX() + 16 + i * (colW + 10), 150, colW, 380);
-    dryBtn.setBounds(layerBox.getX() + 16, 588, 268, 32);
-
-    const int x0 = 340, y0 = 16, tw = 272, th = 319;
-    tIntona = { x0, y0, tw, th };
-    tMirror = { x0 + tw + 10, y0, tw, th };
-    tCasc   = { x0 + 2 * (tw + 10), y0, tw, th };
-    tDadi   = { x0, y0 + th + 10, 2 * tw + 10, th };
-    tSuona  = { x0 + 2 * (tw + 10), y0 + th + 10, tw, th };
-    const Rectangle<int> tiles[5] = { tIntona, tMirror, tCasc, tDadi, tSuona };
-    for (int i = 0; i < 5; ++i) powers[i]->setBounds(tiles[i].getRight() - 14 - 48, tiles[i].getY() + 14, 48, 28);
-
-    auto knobRow = [](Rectangle<int> t, std::initializer_list<Knob*> ks, bool right = true)
+    for (int i = 0; i < 3; ++i) faders[i].setBounds(36 + i * 92, 150, 80, 400);
+    dryBtn.setBounds(36, 600, 260, 34);
+    const Rectangle<int> rects[5] = { { 330, 4, 290, 322 }, { 612, 12, 290, 314 }, { 894, 2, 292, 326 }, { 336, 330, 560, 318 }, { 896, 334, 290, 314 } };
+    for (int i = 0; i < 5; ++i)
     {
-        auto row = t.reduced(14).removeFromBottom(80);
-        const int n = (int) ks.size();
-        int x = right ? row.getRight() - n * 72 : row.getX();
-        for (auto* k : ks) { k->setBounds(x, row.getY(), 72, 80); x += 72; }
-    };
-    // INTONA
-    keys.setBounds(tIntona.getX() + 14, tIntona.getY() + 56, tIntona.getWidth() - 28, 60);
-    for (int i = 0; i < chordChips.size(); ++i)
-        chordChips[i]->setBounds(tIntona.getX() + 14 + (i % 4) * 62, tIntona.getY() + 126 + (i / 4) * 30, 58, 26);
-    knobRow(tIntona, { kStrength.get() });
-    // SPECCHIO
-    knobRow(tMirror, { kPivot.get(), kMirMix.get() });
-    // CASCATA
-    for (int i = 0; i < 2; ++i) dirChips[i]->setBounds(tCasc.getX() + 14 + i * 96, tCasc.getY() + 160, 92, 26);
-    knobRow(tCasc, { kCascMs.get(), kCascFb.get(), kCascMix.get() });
-    // DADI
-    for (int i = 0; i < 2; ++i) rateChips[i]->setBounds(tDadi.getRight() - 14 - 48 - 8 - 44 - 8 - (2 - i) * 52, tDadi.getY() + 14, 48, 28);
-    diceBtn.setBounds(tDadi.getRight() - 14 - 48 - 8 - 44, tDadi.getY() + 14, 44, 28);
-    steps.setBounds(tDadi.getX() + 14, tDadi.getY() + 56, tDadi.getWidth() - 28, 150);
-    knobRow(tDadi, { kChaos.get() });
-    // SUONA
-    knobRow(tSuona, { kSuMix.get(), kSuHits.get(), kSuBands.get() });
+        cards[i]->setBounds(rects[i]);
+        cards[i]->setTransform(AffineTransform::rotation(degreesToRadians(cards[i]->angle), (float) rects[i].getCentreX(), (float) rects[i].getCentreY()));
+    }
 }
 
 void MatterPage::tick()
 {
-    const int chord = (int) proc.apvts.getRawParameterValue("intona_chord")->load();
-    for (int i = 0; i < chordChips.size(); ++i) chordChips[i]->setToggleState(i == chord, dontSendNotification);
-    const int dir = (int) proc.apvts.getRawParameterValue("casc_dir")->load();
-    const int rate = (int) proc.apvts.getRawParameterValue("dadi_rate")->load();
-    for (int i = 0; i < 2; ++i) { dirChips[i]->setToggleState(i == dir, dontSendNotification); rateChips[i]->setToggleState(i == rate, dontSendNotification); }
-    steps.repaint(); keys.repaint();
-    repaint(tSuona); repaint(tMirror); repaint(tCasc);
+    for (int i = 0; i < 3; ++i) faders[i].getProperties().set("phase", (double) (Time::getMillisecondCounter() % 100000) * 0.0004);
+    for (auto& f : faders) f.repaint();
+    for (auto* c : cards) c->repaint();
 }
 
 void MatterPage::paint(Graphics& g)
 {
-    // ---------------- layers
-    drawPanel(g, layerBox.toFloat(), false, false);
-    auto r = layerBox.reduced(16);
-    g.setColour(ui::ink); g.setFont(ui::display(30.f));
-    g.drawText("STRATI", r.removeFromTop(34), Justification::topLeft);
-    g.setColour(ui::muted); g.setFont(ui::mono(11.f));
-    g.drawFittedText("Il suono diviso in tre materie.\nI transienti dry saltano il motore TIME.", r.removeFromTop(40), Justification::topLeft, 3);
+    drawInk(g, "STRATI", ui::display(54.f), Rectangle<int>(30, 8, 270, 62), ui::cream, 0);
+    g.setColour(ui::cream.withAlpha(0.65f)); g.setFont(ui::text(12.f));
+    g.drawFittedText("il suono diviso in tre materie", Rectangle<int>(34, 68, 270, 18), Justification::topLeft, 1);
     const char* k[3] = { "T", "N", "X" };
-    const char* nm[3] = { "TONALE", "RUMORE", "TRANSIENTI" };
+    const char* nm[3] = { "tonale", "rumore", "transienti" };
     for (int i = 0; i < 3; ++i)
     {
         auto f = faders[i].getBounds();
-        g.setColour(ui::ink); g.setFont(ui::display(26.f));
-        g.drawText(k[i], f.getX(), 104, f.getWidth(), 26, Justification::centred);
-        g.setColour(ui::muted); g.setFont(ui::mono(10.f));
-        g.drawText(nm[i], f.getX() - 6, 130, f.getWidth() + 12, 14, Justification::centred);
+        drawInk(g, k[i], ui::display(40.f), Rectangle<int>(f.getX(), 96, f.getWidth(), 44), ui::cream, 0, Justification::centred);
+        g.setColour(ui::cream.withAlpha(0.6f)); g.setFont(ui::text(11.f));
+        g.drawText(nm[i], f.getX() - 10, 136, f.getWidth() + 20, 14, Justification::centred);
         const float db = (float) faders[i].getValue();
-        g.setColour(ui::ink); g.setFont(ui::mono(12.f));
-        g.drawText(db <= -59.9f ? String::fromUTF8("−∞") : String(db, 1), f.getX(), 540, f.getWidth(), 18, Justification::centred);
-    }
-    g.setColour(ui::line); g.fillRect(layerBox.getX() + 16, 572, 268, 1);
-
-    // ---------------- tiles
-    auto v = [this](const char* id) { return proc.apvts.getRawParameterValue(id)->load(); };
-    struct T { Rectangle<int> r; const char* name; const char* layers; const char* onId; };
-    const T tiles[5] = { { tIntona, "01 INTONA", "T . N", "intona_on" }, { tMirror, "02 SPECCHIO", "T . N . X", "mirror_on" },
-                         { tCasc, "03 CASCATA", "T . N", "casc_on" }, { tDadi, "04 DADI", "TUTTO", "dadi_on" },
-                         { tSuona, "05 SUONA", "SIDECHAIN", "suona_on" } };
-    for (auto& t : tiles)
-    {
-        const bool on = v(t.onId) > 0.5f;
-        drawPanel(g, t.r.toFloat(), on, on);
-        auto head = t.r.reduced(14).removeFromTop(28);
-        g.setColour(on ? ui::ink : ui::ink.withAlpha(0.55f)); g.setFont(ui::display(26.f));
-        g.drawText(t.name, head, Justification::centredLeft);
-        g.setColour(ui::muted); g.setFont(ui::mono(9.f));
-        const int nameW = (int) ui::display(26.f).getStringWidthFloat(t.name);
-        g.drawText(t.layers, head.withTrimmedLeft(nameW + 10), Justification::centredLeft);
-    }
-
-    // INTONA: chord name
-    {
-        const int root = (int) v("intona_root"), chord = (int) v("intona_chord");
-        auto rr = tIntona.reduced(14); rr.removeFromTop(194);
-        g.setColour(ui::ink); g.setFont(ui::monoSemi(22.f));
-        g.drawText(labels::notes()[root] + labels::chordSuffix()[chord], rr.removeFromTop(30), Justification::topLeft);
-        g.setColour(ui::muted); g.setFont(ui::mono(10.f));
-        g.drawFittedText("clic sui tasti: tonica", rr.removeFromTop(16), Justification::topLeft, 1);
-    }
-    // SPECCHIO: curve
-    {
-        auto area = Rectangle<float>((float) tMirror.getX() + 14, (float) tMirror.getY() + 56, (float) tMirror.getWidth() - 28, 96);
-        const float piv = v("mirror_pivot");
-        const float px = area.getX() + area.getWidth() * (std::log10(piv) - std::log10(20.f)) / 3.f;
-        Path a, b;
-        for (int i = 0; i <= 60; ++i)
-        {
-            const float x = area.getX() + area.getWidth() * i / 60.f;
-            const float y1 = area.getBottom() - area.getHeight() * (0.15f + 0.7f * std::exp(-std::pow((i - 12) / 14.f, 2.f)));
-            const float xm = 2 * px - x;
-            if (i == 0) { a.startNewSubPath(x, y1); b.startNewSubPath(xm, y1); } else { a.lineTo(x, y1); b.lineTo(xm, y1); }
-        }
-        Graphics::ScopedSaveState ss(g);
-        g.reduceClipRegion(area.toNearestInt());
-        const float dash[] = { 3.f, 3.f };
-        Path dashed; PathStrokeType(1.5f).createDashedStroke(dashed, a, dash, 2);
-        g.setColour(ui::muted); g.fillPath(dashed);
-        g.setColour(ui::ink); g.strokePath(b, PathStrokeType(2.f));
-        g.setColour(ui::amber); g.fillRect(px - 1.f, area.getY(), 2.f, area.getHeight());
-    }
-    {
-        auto rr = tMirror.reduced(14); rr.removeFromTop(160);
-        g.setColour(ui::ink); g.setFont(ui::monoSemi(20.f));
-        g.drawText(String((int) v("mirror_pivot")) + " Hz", rr.removeFromTop(26), Justification::topLeft);
-        g.setColour(ui::muted); g.setFont(ui::mono(10.f));
-        g.drawFittedText(String::fromUTF8("Ribalta lo spettro attorno al pivot:\ncassa ↔ hi-hat"), rr.removeFromTop(30), Justification::topLeft, 2);
-    }
-    // CASCATA: delay curve
-    {
-        auto area = Rectangle<float>((float) tCasc.getX() + 14, (float) tCasc.getY() + 56, (float) tCasc.getWidth() - 28, 92);
-        const bool high = v("casc_dir") < 0.5f;
-        const float amt = v("casc_ms") / 1000.f;
-        Path p; p.startNewSubPath(area.getX(), area.getBottom());
-        for (int i = 0; i <= 40; ++i)
-        {
-            float x = i / 40.f; const float d = std::pow(high ? x : 1.f - x, 0.8f) * amt;
-            p.lineTo(area.getX() + area.getWidth() * x, area.getBottom() - area.getHeight() * (0.04f + 0.96f * d));
-        }
-        p.lineTo(area.getRight(), area.getBottom()); p.closeSubPath();
-        g.setFillType(FillType(tileDots(), AffineTransform()));
-        g.fillPath(p);
-        g.setColour(ui::muted); g.setFont(ui::mono(10.f));
-        auto rr = tCasc.reduced(14); rr.removeFromTop(178);
-        g.drawFittedText(high ? "bassi subito, acuti dopo" : "acuti subito, bassi dopo", rr.removeFromTop(16), Justification::topLeft, 1);
-    }
-    // DADI legend
-    {
-        auto rr = tDadi.reduced(14); rr.removeFromTop(214);
-        g.setColour(ui::muted); g.setFont(ui::mono(10.f));
-        g.drawFittedText(String::fromUTF8("·  ORIGINALE   M  SPECCHIO   ↓  OTTAVA GIÙ   A  ALIENO\nF  FREEZE   R  REVERSE   S  STUTTER   K  SCHELETRO\nclic: cambia step   ·   tasto destro: blocca   ·   dado: rilancia"),
-                         rr.withTrimmedRight(90).removeFromTop(48), Justification::topLeft, 3);
-    }
-    // SUONA status
-    {
-        auto box = Rectangle<int>(tSuona.getX() + 14, tSuona.getY() + 56, tSuona.getWidth() - 28, 70);
-        g.setColour(ui::line2); g.drawRect(box, 1);
-        const bool con = proc.sidechainConnected.load();
-        const float lvl = proc.sidechainLevel.load();
-        const float db = 20.f * std::log10(lvl + 1e-6f);
-        g.setFont(ui::mono(10.f));
-        g.setColour(con ? ui::ink : ui::muted);
-        g.drawText(con ? (db > -70.f ? "SIDECHAIN  ATTIVO" : "SIDECHAIN  SILENZIO") : "SIDECHAIN  NON COLLEGATO", box.reduced(10, 8).removeFromTop(16), Justification::centredLeft);
-        auto bar = box.reduced(10, 8).removeFromBottom(14).toFloat();
-        g.setColour(ui::deep); g.fillRect(bar);
-        const float fill = jlimit(0.f, 1.f, (db + 70.f) / 70.f);
-        g.setFillType(FillType(tileDots(), AffineTransform()));
-        g.fillRect(bar.withWidth(bar.getWidth() * (con ? fill : 0.f)).toNearestInt());
-        g.setColour(ui::muted); g.setFont(ui::mono(10.f));
-        auto rr = tSuona.reduced(14); rr.removeFromTop(122);
-        g.drawFittedText("La batteria suona la traccia in sidechain.\nIn FL: Sidechain to this track, poi\nassegna l'ingresso sidechain del plugin.",
-                         rr.removeFromTop(46), Justification::topLeft, 3);
+        g.setColour(ui::cream); g.setFont(ui::bold(14.f));
+        g.drawText(db <= -59.9f ? String::fromUTF8("−∞") : String(db, 1) + " dB", f.getX() - 10, 560, f.getWidth() + 20, 18, Justification::centred);
     }
 }
 
@@ -1097,68 +1318,64 @@ StrataEditor::StrataEditor(StrataProcessor& p)
     addAndMakeVisible(content);
     content.setBounds(0, 0, 1200, 800);
 
-    for (auto* t : { &timeTab, &matterTab })
-    {
-        t->getProperties().set("tab", true);
-        content.addAndMakeVisible(t);
-    }
+    for (auto* t : { &timeTab, &matterTab }) { t->getProperties().set("style", "big"); t->getProperties().set("fs", 38.0); content.addAndMakeVisible(t); }
     timeTab.onClick = [this] { showPage(0); };
     matterTab.onClick = [this] { showPage(1); };
+    timeTab.setTooltip("Le fasce di frequenza, ognuna con il suo tempo.");
+    matterTab.setTooltip("Gli strati del suono e i moduli (intona, specchio, cascata, dadi, suona).");
 
+    prevBtn.getProperties().set("style", "word"); nextBtn.getProperties().set("style", "word");
+    prevBtn.getProperties().set("fs", 18.0); nextBtn.getProperties().set("fs", 18.0);
     prevBtn.onClick = [this] { stepPreset(-1); };
     nextBtn.onClick = [this] { stepPreset(1); };
-    diceBtn.getProperties().set("icon", "dice");
-    diceBtn.setTooltip("Combinazione casuale delle fasce non bloccate");
+    prevBtn.setTooltip("Preset precedente"); nextBtn.setTooltip("Preset successivo");
+    diceBtn.getProperties().set("icon", "star"); diceBtn.getProperties().set("style", "none");
+    diceBtn.setTooltip("Tira i dadi: nuove modalità e valori per le fasce non bloccate.");
     diceBtn.onClick = [this] { proc.randomizeBands(timePage.locks()); };
     for (auto* b : { &prevBtn, &nextBtn, &diceBtn }) content.addAndMakeVisible(b);
 
-    const auto qn = labels::qualities();
+    const StringArray qn { "low lat", "bal", "hq" };
+    const StringArray qt { "Latenza minima (circa 23 ms). Ideale per batteria.", "Via di mezzo: bassi più definiti.", "Massima qualità per suoni lunghi e bassi profondi (circa 93 ms)." };
     for (int i = 0; i < 3; ++i)
     {
         quality[i].setButtonText(qn[i]);
-        quality[i].onClick = [this, i]
-        {
-            if (auto* prm = proc.apvts.getParameter(ids::quality)) prm->setValueNotifyingHost(prm->convertTo0to1((float) i));
-        };
+        quality[i].getProperties().set("style", "word"); quality[i].getProperties().set("fs", 13.0);
+        quality[i].setTooltip(qt[i]);
+        quality[i].onClick = [this, i] { if (auto* prm = proc.apvts.getParameter(ids::quality)) prm->setValueNotifyingHost(prm->convertTo0to1((float) i)); };
         content.addAndMakeVisible(quality[i]);
     }
-    cycleBtn.onClick = [this]
-    {
-        auto* prm = proc.apvts.getParameter(ids::cycle);
-        const int cur = (int) proc.apvts.getRawParameterValue(ids::cycle)->load();
-        prm->setValueNotifyingHost(prm->convertTo0to1((float) ((cur + 1) % 4)));
-    };
-    cycleBtn.setTooltip(String::fromUTF8("Lunghezza del ciclo per la modalità Velocità"));
-    content.addAndMakeVisible(cycleBtn);
 
-    for (auto* k : { &mixKnob, &outKnob })
-    {
-        k->setSliderStyle(Slider::RotaryHorizontalVerticalDrag);
-        k->setTextBoxStyle(Slider::NoTextBox, false, 0, 0);
-        content.addAndMakeVisible(k);
-    }
-    mixAtt = std::make_unique<AudioProcessorValueTreeState::SliderAttachment>(proc.apvts, ids::mix, mixKnob);
-    outAtt = std::make_unique<AudioProcessorValueTreeState::SliderAttachment>(proc.apvts, ids::out, outKnob);
-    mixKnob.setDoubleClickReturnValue(true, 100.0);
-    outKnob.setDoubleClickReturnValue(true, 0.0);
+    cycle = std::make_unique<DragValue>(proc.apvts, [] { return String(ids::cycle); }, [](int i) { return "ciclo " + labels::cycles()[i].toLowerCase(); });
+    cycle->font = ui::bold(17.f);
+    cycle->setTooltip(String::fromUTF8("Lunghezza del giro per la modalità velocità. Trascina su/giù."));
+    content.addAndMakeVisible(*cycle);
+
+    deltaBtn.setClickingTogglesState(true);
+    deltaBtn.getProperties().set("style", "word"); deltaBtn.getProperties().set("fs", 15.0);
+    deltaBtn.setTooltip("Ascolta solo la differenza che fa il plugin: così senti esattamente cosa cambia ogni controllo.");
+    content.addAndMakeVisible(deltaBtn);
+    deltaAtt = std::make_unique<AudioProcessorValueTreeState::ButtonAttachment>(proc.apvts, "delta", deltaBtn);
+
+    mixKnob = std::make_unique<Knob>(proc.apvts, ids::mix, "dry / wet", [](float v) { return String((int) v) + "%"; }, false, "Quanto suono elaborato rispetto all'originale.");
+    outKnob = std::make_unique<Knob>(proc.apvts, ids::out, "uscita", [](float v) { return (v > 0 ? "+" : "") + String(v, 1) + " dB"; }, false, "Volume finale.");
+    content.addAndMakeVisible(*mixKnob); content.addAndMakeVisible(*outKnob);
 
     content.addAndMakeVisible(timePage);
     content.addChildComponent(matterPage);
 
-    // layout in design coordinates
-    timeTab.setBounds(176, 10, 84, 44);
-    matterTab.setBounds(264, 10, 110, 44);
-    prevBtn.setBounds(420, 10, 44, 44);
-    nextBtn.setBounds(736, 10, 44, 44);
-    diceBtn.setBounds(788, 10, 44, 44);
-    quality[0].setBounds(900, 10, 74, 44);
-    quality[1].setBounds(974, 10, 50, 44);
-    quality[2].setBounds(1024, 10, 44, 44);
-    timePage.setBounds(0, 64, 1200, 680);
-    matterPage.setBounds(0, 64, 1200, 680);
-    cycleBtn.setBounds(24, 754, 130, 36);
-    mixKnob.setBounds(1010, 750, 44, 44);
-    outKnob.setBounds(1132, 750, 44, 44);
+    timeTab.setBounds(458, 6, 110, 52);
+    matterTab.setBounds(574, 6, 150, 52);
+    prevBtn.setBounds(740, 26, 26, 38);
+    presetArea = { 768, 26, 250, 38 };
+    nextBtn.setBounds(1020, 26, 26, 38);
+    diceBtn.setBounds(1054, 14, 60, 60);
+    for (int i = 0; i < 3; ++i) quality[i].setBounds(1122, 10 + i * 22, 70, 22);
+    timePage.setBounds(0, 84, 1200, 656);
+    matterPage.setBounds(0, 84, 1200, 656);
+    cycle->setBounds(26, 748, 170, 44);
+    deltaBtn.setBounds(214, 752, 130, 34);
+    mixKnob->setBounds(900, 744, 140, 52);
+    outKnob->setBounds(1048, 744, 140, 52);
 
     showPage(0);
     setResizable(true, true);
@@ -1170,11 +1387,7 @@ StrataEditor::StrataEditor(StrataProcessor& p)
 
 StrataEditor::~StrataEditor() { stopTimer(); setLookAndFeel(nullptr); }
 
-void StrataEditor::resized()
-{
-    const float s = (float) getWidth() / 1200.f;
-    content.setTransform(AffineTransform::scale(s));
-}
+void StrataEditor::resized() { content.setTransform(AffineTransform::scale((float) getWidth() / 1200.f)); }
 
 void StrataEditor::showPage(int pg)
 {
@@ -1193,14 +1406,37 @@ void StrataEditor::stepPreset(int d)
     content.repaint();
 }
 
+void StrataEditor::presetMenu()
+{
+    PopupMenu menu, drums, melo;
+    const auto cats = proc.presetCategories();
+    for (int i = 0; i < proc.getNumPrograms(); ++i)
+    {
+        const auto name = proc.getProgramName(i).fromFirstOccurrenceOf(String::fromUTF8("· "), false, false);
+        const bool tick = i == proc.getCurrentProgram();
+        if (cats[i] == "DRUMS") drums.addItem(i + 1, name, true, tick);
+        else if (cats[i] == "MELODIE") melo.addItem(i + 1, name, true, tick);
+        else menu.addItem(i + 1, proc.getProgramName(i), true, tick);
+    }
+    menu.addSubMenu("batterie", drums);
+    menu.addSubMenu("melodie / synth", melo);
+    menu.showMenuAsync(PopupMenu::Options().withTargetComponent(&content).withTargetScreenArea(content.localAreaToGlobal(presetArea)),
+                       [this](int r) { if (r > 0) { proc.setCurrentProgram(r - 1); content.repaint(); } });
+}
+
 void StrataEditor::timerCallback()
 {
     const int q = (int) proc.apvts.getRawParameterValue(ids::quality)->load();
     for (int i = 0; i < 3; ++i) quality[i].setToggleState(i == q, dontSendNotification);
-    cycleBtn.setButtonText("CICLO " + labels::cycles()[(int) proc.apvts.getRawParameterValue(ids::cycle)->load()]);
     if (page == 0) timePage.tick(); else matterPage.tick();
-    content.repaint(0, 0, 1200, 64);
-    content.repaint(0, 744, 1200, 56);
+    cycle->repaint();
+    content.repaint(presetArea.expanded(4, 24));
+    content.repaint(0, 744, 900, 56);
+}
+
+void StrataEditor::Content::mouseUp(const MouseEvent& e)
+{
+    if (ed.presetArea.contains(e.getPosition())) ed.presetMenu();
 }
 
 void StrataEditor::Content::paint(Graphics& g)
@@ -1208,36 +1444,31 @@ void StrataEditor::Content::paint(Graphics& g)
     auto& p = ed.proc;
     g.setOpacity(1.f);
     g.drawImageAt(backgroundImage(), 0, 0);
-    g.setColour(ui::ink.withAlpha(0.08f));
-    g.fillRect(0, 63, 1200, 1);
-    g.fillRect(0, 744, 1200, 1);
 
-    // photocopied logo
-    g.setOpacity(1.f);
-    g.drawImage(logoImage(), Rectangle<float>(18.f, 6.f, 170.f, 52.f));
+    // logo: halftone-blurred poster type with chromatic ghosts, cropped by the edge
+    const auto logoR = Rectangle<int>(-10, -26, 460, 132);
+    drawInk(g, "STRATA", ui::display(128.f), logoR.translated(-5, 2), ui::red, 1, Justification::centredLeft, 0.55f);
+    drawInk(g, "STRATA", ui::display(128.f), logoR.translated(5, -2), ui::blue, 1, Justification::centredLeft, 0.55f);
+    drawInk(g, "STRATA", ui::display(128.f), logoR, ui::cream, 1, Justification::centredLeft, 1.f);
 
-    // preset box
-    auto pr = Rectangle<int>(468, 10, 264, 44);
-    g.setColour(Colour(0xff050505).withAlpha(0.55f)); g.fillRect(pr);
-    g.setColour(ui::ink.withAlpha(0.16f)); g.drawRect(pr, 1);
-    g.setColour(ui::ink); g.setFont(ui::mono(13.f));
-    g.drawText(p.getProgramName(p.getCurrentProgram()), pr, Justification::centred);
-
-    // info
+    // preset (hand-written label on a scrap of paper)
+    auto pr = ed.presetArea.toFloat();
+    auto scrap = roughRect(pr, 4, 1.6f);
+    g.setColour(ui::cream); g.fillPath(scrap);
+    tile(g, paperGrain(), pr.toNearestInt(), 1.f);
+    g.setColour(ui::ink); g.setFont(ui::bold(14.f));
+    const auto name = p.getProgramName(p.getCurrentProgram());
+    g.drawText(name.toLowerCase(), pr.reduced(10.f, 0).toNearestInt(), Justification::centredLeft, true);
+    g.setFont(ui::text(10.f)); g.setColour(ui::ink.withAlpha(0.55f));
+    g.drawText(String::fromUTF8("▾"), pr.reduced(10.f, 0).toNearestInt(), Justification::centredRight);
     const double ms = p.latencySamples.load() / p.hostSampleRate.load() * 1000.0;
-    g.setColour(ui::muted); g.setFont(ui::mono(11.f));
-    g.drawText(String(ms, 1) + " ms", 1076, 14, 100, 16, Justification::right);
-    g.drawText(String(p.hostBpm.load(), 0) + String::fromUTF8(" BPM · HOST"), 1056, 32, 120, 16, Justification::right);
+    g.setColour(ui::cream.withAlpha(0.6f)); g.setFont(ui::text(11.f));
+    g.drawText(String(ms, 1) + " ms  ·  " + String(p.hostBpm.load(), 0) + " bpm", (int) pr.getX() + 4, (int) pr.getBottom() + 4, 240, 14, Justification::centredLeft);
 
-    // footer
+    // footer notes
     const bool dry = p.apvts.getRawParameterValue(ids::transDry)->load() > 0.5f;
     auto db = [&](const char* id) { const float v = p.apvts.getRawParameterValue(id)->load(); return v <= -59.9f ? String::fromUTF8("−∞") : String(v, 1); };
-    g.setFont(ui::mono(11.f));
-    g.setColour(ui::muted);
-    g.drawText("STRATI   T " + db(ids::gT) + "   N " + db(ids::gN) + "   X " + db(ids::gX) + (dry ? "  (DRY)" : ""),
-               176, 754, 460, 36, Justification::centredLeft);
-    g.drawText("DRY/WET", 930, 754, 76, 36, Justification::centredRight);
-    g.drawText("OUT", 1080, 754, 48, 36, Justification::centredRight);
-    g.setColour(ui::ink);
-    g.drawText(String((int) p.apvts.getRawParameterValue(ids::mix)->load()) + "%", 1056, 754, 50, 36, Justification::centredLeft);
+    g.setColour(ui::cream.withAlpha(0.55f)); g.setFont(ui::text(12.f));
+    g.drawText("strati   T " + db(ids::gT) + "   N " + db(ids::gN) + "   X " + db(ids::gX) + (dry ? "   transienti dry" : ""),
+               372, 752, 500, 34, Justification::centredLeft);
 }

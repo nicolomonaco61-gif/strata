@@ -43,6 +43,7 @@ public:
     std::atomic<int> latencySamples { 1024 };
     std::atomic<double> hostSampleRate { 44100.0 };
     juce::StringArray presetNames() const;
+    juce::StringArray presetCategories() const;
     void randomizeBands(const std::array<bool, 5>& locked);
     void randomizeDadi();
     std::array<std::atomic<bool>, 16> dadiLocks {};
@@ -63,7 +64,7 @@ private:
     double sr = 44100.0;
     int maxBlock = 512;
     double internalPpq = 0.0;
-    int currentPreset = 2;
+    int currentPreset = 0;
     juce::SmoothedValue<float> mixSm, outSm;
 
     struct Cache
