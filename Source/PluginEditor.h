@@ -128,8 +128,9 @@ private:
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> knobAtt;
     DragValue value;
     std::unique_ptr<DragValue> rate;
-    juce::TextButton muteBtn { "M" }, soloBtn { "S" }, lockBtn { "" };
-    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> muteAtt, soloAtt;
+    juce::TextButton muteBtn { "M" }, soloBtn { "S" }, lockBtn { "" }, revBtn { "rev" };
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> muteAtt, soloAtt, revAtt;
+    std::unique_ptr<DragValue> oct;
     juce::Rectangle<int> mapArea;
     juce::int64 lastHash = 0;
 };

@@ -101,6 +101,8 @@ strata::Settings StrataProcessor::readSettings() const
         const bool audible = p.mute[b]->load() < 0.5f && (! anySolo || p.solo[b]->load() > 0.5f);
         const float gdb = p.gain[b]->load();
         bs.gain = audible && gdb > -59.9f ? Decibels::decibelsToGain(gdb) : 0.f;
+        bs.reverse = apvts.getRawParameterValue(ids::band(b, "rev"))->load() > 0.5f;
+        bs.octave = (int) apvts.getRawParameterValue(ids::band(b, "oct"))->load() - 2;
     }
     auto lin = [](float db) { return db <= -59.9f ? 0.f : Decibels::decibelsToGain(db); };
     s.gTonal = lin(p.gT->load()); s.gNoise = lin(p.gN->load()); s.gTrans = lin(p.gX->load());
@@ -109,7 +111,7 @@ strata::Settings StrataProcessor::readSettings() const
     s.cycleBars = cyc[std::clamp((int) p.cycle->load(), 0, 3)];
 
     auto v = [this](const char* id) { return apvts.getRawParameterValue(id)->load(); };
-    s.intonaOn = v("intona_on") > 0.5f; s.root = (int) v("intona_root"); s.chord = (int) v("intona_chord"); s.strength = v("intona_str") / 100.f;
+    s.intonaOn = v("intona_on") > 0.5f; s.root = (int) v("intona_root"); s.chord = (int) v("intona_chord"); s.strength = v("intona_str") / 100.f; s.intonaOct = (int) v("intona_oct") - 2;
     s.mirrorOn = v("mirror_on") > 0.5f; s.pivot = v("mirror_pivot"); s.mirrorMix = v("mirror_mix") / 100.f;
     s.cascOn = v("casc_on") > 0.5f; s.cascMs = v("casc_ms"); s.cascFb = v("casc_fb") / 100.f; s.cascMix = v("casc_mix") / 100.f; s.cascHighLate = v("casc_dir") < 0.5f;
     s.dadiOn = v("dadi_on") > 0.5f; s.dadiRate = (int) v("dadi_rate");

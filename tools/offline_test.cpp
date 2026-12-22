@@ -33,6 +33,7 @@ int main(int argc, char** argv)
         s.band[3].mode = strata::Stutter; s.band[3].stutterIdx = 2;
         s.band[4].mode = strata::Scratch; s.band[4].scratchIdx = 2;
     }
+    else if (preset == "octrev") { s.band[0].octave = 1; s.band[2].reverse = true; s.band[3].octave = -1; s.intonaOn = true; s.intonaOct = 1; }
     else if (preset == "solo1") { for (int b = 1; b < 5; ++b) s.band[b].gain = 0.f; }
     else if (preset == "intona") { s.intonaOn = true; s.root = 0; s.chord = 2; }
     else if (preset == "mirror") { s.mirrorOn = true; }

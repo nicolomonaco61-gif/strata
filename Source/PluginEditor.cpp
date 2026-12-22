@@ -782,6 +782,13 @@ BandColumn::BandColumn(StrataProcessor& p, int b)
     muteBtn.setTooltip("Mute: spegne questa fascia.");
     soloBtn.setTooltip("Solo: senti solo questa fascia (anche i suoi transienti).");
     lockBtn.setTooltip("Blocca la fascia: il dado non la cambia.");
+    revBtn.setClickingTogglesState(true); revBtn.getProperties().set("fs", 12.0); addAndMakeVisible(revBtn);
+    revBtn.setTooltip("Reverse: la fascia suona al contrario (la battuta precedente, all'indietro), sopra qualsiasi modalità.");
+    revAtt = std::make_unique<AudioProcessorValueTreeState::ButtonAttachment>(p.apvts, ids::band(band, "rev"), revBtn);
+    oct = std::make_unique<DragValue>(p.apvts, [this] { return ids::band(band, "oct"); }, [](int i) { return "ott " + labels::octaves()[i]; });
+    oct->font = ui::bold(14.f);
+    oct->setTooltip(String::fromUTF8("Ottava della fascia: sposta il suono di questa fascia di una o due ottave su o giù. Trascina su/giù, doppio clic = 0."));
+    addAndMakeVisible(*oct);
     muteAtt = std::make_unique<AudioProcessorValueTreeState::ButtonAttachment>(p.apvts, ids::band(band, "mute"), muteBtn);
     soloAtt = std::make_unique<AudioProcessorValueTreeState::ButtonAttachment>(p.apvts, ids::band(band, "solo"), soloBtn);
     refresh();
@@ -806,7 +813,7 @@ void BandColumn::refresh()
     for (int m = 0; m < modes.size(); ++m) modes[m]->setToggleState(m == mode, dontSendNotification);
     rate->setVisible(mode == strata::Scratch);
     int64 h = mode;
-    for (auto n : { "speed", "offset", "pattern", "stutter", "scrRate", "scrDepth", "gain", "mute", "solo" }) h = h * 31 + (int64) (v(n) * 100);
+    for (auto n : { "speed", "offset", "pattern", "stutter", "scrRate", "scrDepth", "gain", "mute", "solo", "rev", "oct" }) h = h * 31 + (int64) (v(n) * 100);
     for (int i = 0; i < 4; ++i) h = h * 31 + (int64) proc.apvts.getRawParameterValue(ids::xover(i))->load();
     h = h * 31 + (selected ? 1 : 0) + proc.apvts.getRawParameterValue(ids::cycle)->load() * 7;
     if (h != lastHash) { lastHash = h; value.repaint(); rate->repaint(); repaint(); }
@@ -815,21 +822,23 @@ void BandColumn::refresh()
 void BandColumn::resized()
 {
     auto r = getLocalBounds().reduced(10, 6);
-    r.removeFromTop(66);
-    auto mid = r.removeFromTop(118);
+    r.removeFromTop(62);
+    auto mid = r.removeFromTop(106);
     auto words = mid.removeFromLeft(84);
-    for (int m = 0; m < modes.size(); ++m) modes[m]->setBounds(words.getX(), words.getY() + m * 23, 84, 23);
+    for (int m = 0; m < modes.size(); ++m) modes[m]->setBounds(words.getX(), words.getY() + m * 21, 84, 21);
     mapArea = mid.withTrimmedLeft(8).reduced(0, 6);
     r.removeFromTop(8);
     auto row = r.removeFromTop(66);
     knob.setBounds(row.removeFromRight(66));
     value.setBounds(row.removeFromTop(38));
     rate->setBounds(row.removeFromTop(24).withWidth(110));
-    r.removeFromTop(4);
+    r.removeFromTop(24);
     auto btns = r.removeFromTop(28);
-    muteBtn.setBounds(btns.removeFromLeft(34)); btns.removeFromLeft(6);
-    soloBtn.setBounds(btns.removeFromLeft(34)); btns.removeFromLeft(6);
-    lockBtn.setBounds(btns.removeFromLeft(34));
+    muteBtn.setBounds(btns.removeFromLeft(28)); btns.removeFromLeft(4);
+    soloBtn.setBounds(btns.removeFromLeft(28)); btns.removeFromLeft(4);
+    lockBtn.setBounds(btns.removeFromLeft(28)); btns.removeFromLeft(8);
+    revBtn.setBounds(btns.removeFromLeft(40)); btns.removeFromLeft(6);
+    oct->setBounds(btns);
 }
 
 void BandColumn::paint(Graphics& g)
@@ -858,7 +867,7 @@ void BandColumn::paint(Graphics& g)
     auto& bs = s.band[0];
     bs.mode = (int) v("mode"); bs.speed = labels::speedValues()[(size_t) jlimit(0, 12, (int) v("speed"))];
     bs.offsetEighths = (int) v("offset"); bs.pattern = (int) v("pattern"); bs.stutterIdx = (int) v("stutter");
-    bs.scratchIdx = (int) v("scrRate"); bs.scratchDepthMs = v("scrDepth");
+    bs.scratchIdx = (int) v("scrRate"); bs.scratchDepthMs = v("scrDepth"); bs.reverse = v("rev") > 0.5f;
     const int cyc[4] = { 1, 2, 4, 8 };
     s.cycleBars = cyc[jlimit(0, 3, (int) proc.apvts.getRawParameterValue(ids::cycle)->load())];
     const double bpm = proc.hostBpm.load(), bar = 4.0, t0 = 64.0;
@@ -1025,6 +1034,10 @@ struct IntonaCard : public Card
             b->setTooltip("Accordo o scala su cui accordare il suono.");
             b->onClick = [this, i] { setChoice("intona_chord", i); };
         }
+        oct = std::make_unique<DragValue>(p.apvts, [] { return String("intona_oct"); }, [](int i) { return "ottava " + labels::octaves()[i]; });
+        oct->font = ui::bold(15.f); oct->colour = ui::ink;
+        oct->setTooltip(String::fromUTF8("Sposta il suono intonato di una o due ottave su o giù. Trascina su/giù, doppio clic = 0."));
+        addAndMakeVisible(*oct);
         strength = std::make_unique<Knob>(p.apvts, "intona_str", "forza", [](float v) { return String((int) v) + "%"; }, true,
                                           "Quanto il suono viene tirato sulle note dell'accordo.");
         addAndMakeVisible(*strength);
@@ -1036,6 +1049,7 @@ struct IntonaCard : public Card
         b.removeFromTop(8);
         for (int i = 0; i < chips.size(); ++i) chips[i]->setBounds(b.getX() + (i % 4) * 58, b.getY() + (i / 4) * 24, i >= 6 ? 76 : 56, 24);
         strength->setBounds(b.getRight() - 78, b.getBottom() - 92, 78, 92);
+        oct->setBounds(b.getX(), b.getBottom() - 84, 120, 24);
         onBtn.setBounds(getWidth() - 74, 22, 50, 28);
     }
     void paintBody(Graphics& g) override
@@ -1048,6 +1062,7 @@ struct IntonaCard : public Card
     Keys keys;
     OwnedArray<TextButton> chips;
     std::unique_ptr<Knob> strength;
+    std::unique_ptr<DragValue> oct;
 };
 
 struct MirrorCard : public Card

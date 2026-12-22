@@ -40,6 +40,7 @@ inline int speedIndexFor(float v)
     for (int i = 0; i < 13; ++i) { const float d = std::abs(speedValues()[(size_t) i] - v); if (d < bd) { bd = d; best = i; } }
     return best;
 }
+inline juce::StringArray octaves()   { return { "-2", "-1", "0", "+1", "+2" }; }
 inline juce::StringArray cycles()    { return { "1 BAR", "2 BAR", "4 BAR", "8 BAR" }; }
 inline juce::StringArray notes()     { return { "C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B" }; }
 inline juce::StringArray chords()    { return { "MAG", "MIN", "MIN7", "MAJ7", "5", "SUS4", "SC.MIN", "SC.MAG" }; }
@@ -82,6 +83,8 @@ inline juce::AudioProcessorValueTreeState::ParameterLayout createLayout()
                 AudioParameterFloatAttributes().withLabel("dB")));
         l.add(std::make_unique<AudioParameterBool>(pid(ids::band(b, "mute")), n + "Mute", false));
         l.add(std::make_unique<AudioParameterBool>(pid(ids::band(b, "solo")), n + "Solo", false));
+        l.add(std::make_unique<AudioParameterBool>(pid(ids::band(b, "rev")), n + "Reverse", false));
+        l.add(std::make_unique<AudioParameterChoice>(pid(ids::band(b, "oct")), n + "Ottava", labels::octaves(), 2));
     }
 
     auto db = [&](const char* id, const char* name, float def)
@@ -98,6 +101,7 @@ inline juce::AudioProcessorValueTreeState::ParameterLayout createLayout()
     l.add(std::make_unique<AudioParameterChoice>(pid("intona_root"), "Intona tonica", labels::notes(), 0));
     l.add(std::make_unique<AudioParameterChoice>(pid("intona_chord"), "Intona accordo", labels::chords(), 2));
     pct("intona_str", "Intona forza", 100.f);
+    l.add(std::make_unique<AudioParameterChoice>(pid("intona_oct"), "Intona ottava", labels::octaves(), 2));
     l.add(std::make_unique<AudioParameterBool>(pid("mirror_on"), "Specchio on", false));
     { NormalisableRange<float> r(100.f, 4000.f, 1.f); r.setSkewForCentre(650.f);
       l.add(std::make_unique<AudioParameterFloat>(pid("mirror_pivot"), "Specchio pivot", r, 650.f, AudioParameterFloatAttributes().withLabel("Hz"))); }

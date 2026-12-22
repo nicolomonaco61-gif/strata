@@ -51,6 +51,8 @@ struct BandSettings
     int   scratchIdx = 2;
     float scratchDepthMs = 120.0f;
     float gain = 1.0f;           // linear, already includes mute/solo
+    bool  reverse = false;       // play the (mode-processed) previous bar backwards
+    int   octave = 0;            // -2 .. +2
 };
 
 struct Settings
@@ -63,7 +65,7 @@ struct Settings
     float beatsPerBar = 4.0f;
 
     // ---- MATTER chain: TIME -> INTONA -> SPECCHIO -> CASCATA -> DADI -> SUONA
-    bool  intonaOn = false; int root = 0; int chord = 2; float strength = 1.0f;
+    bool  intonaOn = false; int root = 0; int chord = 2; float strength = 1.0f; int intonaOct = 0;
     bool  mirrorOn = false; float pivot = 650.0f; float mirrorMix = 1.0f;
     bool  cascOn = false; float cascMs = 480.0f; float cascFb = 0.6f; float cascMix = 1.0f; bool cascHighLate = true;
     bool  dadiOn = false; int dadiOps[16] {}; int dadiRate = 0;
@@ -125,8 +127,8 @@ private:
 inline float princarg(float p) { p = std::fmod(p + (float) kPi, (float) (2 * kPi)); if (p < 0) p += (float) (2 * kPi); return p - (float) kPi; }
 inline double wrapPos(double x, double m) { double r = std::fmod(x, m); return r < 0 ? r + m : r; }
 
-// musical source position (beats) for a band, given current position t
-inline double sourcePosition(const BandSettings& b, const Settings& s, double t, double bpm)
+// musical source position (beats) for a band's mode, given current position t
+inline double sourcePositionMode(const BandSettings& b, const Settings& s, double t, double bpm)
 {
     const double bar = s.beatsPerBar;
     switch (b.mode)
@@ -167,6 +169,16 @@ inline double sourcePosition(const BandSettings& b, const Settings& s, double t,
     }
 }
 
+// with REVERSE the band hears its mode applied to a mirrored timeline: the previous bar, backwards
+inline double sourcePosition(const BandSettings& b, const Settings& s, double t, double bpm)
+{
+    if (! b.reverse) return sourcePositionMode(b, s, t, bpm);
+    const double bar = s.beatsPerBar;
+    const double bs = std::floor(t / bar) * bar;
+    const double tm = bs - (t - bs) - 1e-6;          // mirrored inside the previous bar
+    return std::min(t, sourcePositionMode(b, s, tm, bpm));
+}
+
 // ------------------------------------------------------------ channel engine
 class ChannelEngine
 {
@@ -192,7 +204,7 @@ public:
         tn.assign(Ks, {}); tr.assign(Ks, {}); tmpC.assign(Ks, {}); tmpC2.assign(Ks, {}); Xs.assign(Ks, {});
         tnF.assign(Ks, 0.f); trF.assign(Ks, 0.f); fTmp.assign(Ks, 0.f); fTmp2.assign(Ks, 0.f);
         magTmp.assign(Ks, 0.f); strong.assign(Ks, 0.f); sortTmp.assign(Ks, 0.f);
-        accIntona.assign(Ks, 0.f); accMirA.assign(Ks, 0.f); accMirB.assign(Ks, 0.f); accDadi.assign(Ks, 0.f); accDadiR.assign(Ks, 0.f);
+        accIntona.assign(Ks, 0.f); accOct.assign(Ks, 0.f); accMirA.assign(Ks, 0.f); accMirB.assign(Ks, 0.f); accDadi.assign(Ks, 0.f); accDadiR.assign(Ks, 0.f);
         D = (int) std::ceil(1.05 * sr / hop) + 2;
         cascBuf.assign((size_t) D * Ks, {});
         R = std::max(64, (int) std::ceil(2.2 * sr / hop));
@@ -348,6 +360,38 @@ private:
             tr[(size_t) k] = X[(size_t) k] * transGain(k) * g;   // solo / mute also act on the hits
             trF[(size_t) k] = ifreq[(size_t) k];
         }
+        // ---- per band octave shift (moves the band's content up / down)
+        bool anyOct = false;
+        for (int b = 0; b < kNumBands; ++b) anyOct |= s.band[b].octave != 0;
+        if (anyOct)
+        {
+            std::fill(magTmp.begin(), magTmp.end(), 0.f);
+            std::fill(strong.begin(), strong.end(), 0.f);
+            for (int k = 0; k < K; ++k) fTmp[(size_t) k] = (float) (k * sr / N);
+            for (int k = 0; k < K; ++k)
+            {
+                const int oc = s.band[bandOfBin[(size_t) k]].octave;
+                if (oc == 0) { tmpC2[(size_t) k] = tn[(size_t) k]; continue; }
+                tmpC2[(size_t) k] = {};
+                const float m = std::abs(tn[(size_t) k]);
+                if (m < 1e-9f) continue;
+                const float f = std::max(1.f, tnF[(size_t) k]) * std::pow(2.f, (float) oc);
+                const int kn = (int) std::lround(f * N / sr);
+                if (kn <= 0 || kn >= K) continue;
+                magTmp[(size_t) kn] += m * m;
+                if (m > strong[(size_t) kn]) { strong[(size_t) kn] = m; fTmp[(size_t) kn] = f; }
+            }
+            for (int k = 0; k < K; ++k)
+            {
+                accOct[(size_t) k] = princarg(accOct[(size_t) k] + (float) (2 * kPi * fTmp[(size_t) k] * hop / sr));
+                if (magTmp[(size_t) k] > 0.f)
+                {
+                    tmpC2[(size_t) k] += std::polar(std::sqrt(magTmp[(size_t) k]), accOct[(size_t) k]);
+                    if (std::abs(tn[(size_t) k]) < std::sqrt(magTmp[(size_t) k])) tnF[(size_t) k] = fTmp[(size_t) k];
+                }
+            }
+            std::copy(tmpC2.begin(), tmpC2.end(), tn.begin());
+        }
         matterChain(t, bpm, s);
 
         // ---- inverse
@@ -411,8 +455,9 @@ private:
                     const int pc = (((c - root) % 12) + 12) % 12;
                     if (ch[(size_t) pc] && std::abs((float) c - midi) < std::abs(best)) best = (float) c - midi;
                 }
-                if (best > 50.f) return f;
-                return f * std::pow(2.f, best * st / 12.f);
+                const float octMul = std::pow(2.f, (float) s.intonaOct);
+                if (best > 50.f) return f * octMul;
+                return f * std::pow(2.f, best * st / 12.f) * octMul;
             });
             std::copy(tmpC.begin(), tmpC.end(), tn.begin()); std::copy(fTmp2.begin(), fTmp2.end(), tnF.begin());
         }
@@ -539,7 +584,7 @@ private:
 
     std::vector<std::complex<float>> tn, tr, tmpC, tmpC2, Xs, cascBuf;
     std::vector<float> tnF, trF, fTmp, fTmp2, magTmp, strong, sortTmp;
-    std::vector<float> accIntona, accMirA, accMirB, accDadi, accDadiR, dHistMag, dHistF, scFifo;
+    std::vector<float> accOct, accIntona, accMirA, accMirB, accDadi, accDadiR, dHistMag, dHistF, scFifo;
     std::vector<int> scBandOfBin;
     int D = 64, cascW = 0, R = 64, dadiStep = -1, scNb = -1;
     int64_t dadiStepStart = 0, lastStepAbs = INT64_MIN;
