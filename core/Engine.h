@@ -1,0 +1,99 @@
+#pragma once
+#include "Discharge.h"
+#include "Dsp.h"
+#include "Movement.h"
+namespace scintilla {
+struct PointParams {
+    bool on = false;
+    float freq = 800, minFreq = 150, maxFreq = 8000;     // centre and movement area
+    float width = 1, minWidth = 0.33f, maxWidth = 2;     // octaves
+    float voltage = 0.6f, gainDb = 24, blend = 1, contain = 0;
+    Motion position, size; bool link = true;
+};
+struct Params {
+    std::array<PointParams, 5> points;
+    bool subClean = true; float subFreq = 100;
+    float inputDb = 0, lowDb = 0, highDb = 0, mix = 1, outputDb = 0;
+    float shiftOct = 0, widthScale = 1, motionAmount = 1;
+    uint32_t seed = 1;
+};
+class Engine {
+public:
+    static constexpr int kLatency = Oversampler4::kLatency;
+    Params params;
+    std::array<float, 5> liveFreq {}, liveWidth {}, liveArc {}; // for the graph
+    void prepare(double rate) {
+        sr = rate; smooth = 1 - std::exp(-1 / (0.0006 * sr / 2)); // two stages: soft start, settled in ~3 ms
+        relK = float(std::exp(-1 / (0.05 * sr))); reset(); }
+    void reset() {
+        for (int c = 0; c < 2; ++c) {
+            sub[c].reset(); wetHp[c].reset(); low[c].reset(); high[c].reset(); mixDry[c].fill(0); lowDelay[c].fill(0); resDelay[c].fill(0);
+            for (int i = 0; i < 5; ++i) { auto& p = st[c][i]; p.band.reset(); p.back.reset(); p.os.reset(); p.arc.prepare(sr * 4); p.arc.reset(uint32_t(i + 1)); p.delay.fill(0); } }
+        di = 0; count = 0; peak = 0; first = true; }
+    void process(float* L, float* R, int n, double beats, double bpm) {
+        const double perSample = bpm / 60 / sr;
+        const float in = db(params.inputDb), out = db(params.outputDb), gl = db(params.lowDb) - 1, gh = db(params.highDb) - 1;
+        for (int s = 0; s < n; ++s) {
+            if ((count++ & 1) == 0) update(beats + s * perSample);
+            float* ch[2] { L, R }; float o[2];
+            for (int c = 0; c < 2; ++c) {
+                float x = ch[c][s]; if (! std::isfinite(x)) x = 0;
+                x = std::clamp(x * in, -8.f, 8.f);
+                double lo = 0, r = x;
+                if (params.subClean) { sub[c].tick(x); lo = sub[c].low; r = sub[c].high; }
+                const double dry = lo + r; double wet = 0;
+                double kept = 0;
+                for (int i = 0; i < 5; ++i) {
+                    const auto& p = params.points[i]; if (! p.on) continue;
+                    auto& q = st[c][i];
+                    const double b = q.band.tick(r); r -= b;  // the next point only sees what is left
+                    float u[4]; q.os.push(float(b), u);
+                    for (auto& v : u) v = q.arc.process(v, drive[i], thr[i], p.voltage);
+                    double w = q.os.pull(u);
+                    w += p.contain * (q.back.tick(w) - w);
+                    kept += (1 - p.blend) * swap(q.delay, float(b)); wet += p.blend * w;
+                    if (c == 0) liveArc[i] = q.arc.alive ? 1.f : 0.f;
+                }
+                if (params.subClean) { wetHp[c].tick(wet); wet = wetHp[c].high; }
+                low[c].tick(wet); high[c].tick(wet); wet += gl * low[c].lp + gh * high[c].hp;
+                const double full = swap(lowDelay[c], float(lo)) + swap(resDelay[c], float(r)) + kept + wet;
+                const double d = swap(mixDry[c], float(dry));
+                o[c] = float((d + params.mix * (full - d)) * out);
+            }
+            di = (di + 1) % kLatency;
+            peak = std::max({ std::fabs(o[0]), std::fabs(o[1]), peak * relK }); // safety limiter
+            const float g = peak > 0.98f ? 0.98f / peak : 1.f;
+            L[s] = o[0] * g; R[s] = o[1] * g;
+        }
+    }
+private:
+    using Delay = std::array<float, kLatency>;
+    struct State { Band band, back; Oversampler4 os; Discharge arc; Delay delay {}; };
+    static float db(float d) { return std::pow(10.f, d / 20); }
+    double swap(Delay& d, float x) { const float y = d[di]; d[di] = x; return y; }
+    static double travel(double c, double lo, double hi, double m) { // log-space, stays inside the area
+        c = std::clamp(c, lo, hi); return m >= 0 ? c * std::pow(hi / c, m) : c * std::pow(lo / c, -m); }
+    void update(double beats) {
+        for (int c = 0; c < 2; ++c) { sub[c].set(params.subFreq, sr); wetHp[c].set(params.subFreq, sr); low[c].set(250, 0.707, sr); high[c].set(4000, 0.707, sr); }
+        for (int i = 0; i < 5; ++i) {
+            const auto& p = params.points[i]; if (! p.on) continue;
+            const Motion& ws = p.link ? p.position : p.size;
+            const double m = moveValue(p.position, beats, params.seed, i * 2) * params.motionAmount;
+            const double w = moveValue(ws, beats, params.seed, p.link ? i * 2 : i * 2 + 1) * params.motionAmount;
+            const double f = std::log2(std::clamp(travel(p.freq, p.minFreq, p.maxFreq, m) * std::pow(2.0, double(params.shiftOct)), 20.0, std::min(20000.0, sr * 0.45)));
+            const double o = std::log2(std::clamp(travel(p.width, p.minWidth, p.maxWidth, w) * params.widthScale, 1 / 6.0, 3.0));
+            if (first) { lf[i] = tf[i] = f; lw[i] = tw[i] = o; }
+            else { tf[i] += (f - tf[i]) * smooth; lf[i] += (tf[i] - lf[i]) * smooth; tw[i] += (o - tw[i]) * smooth; lw[i] += (tw[i] - lw[i]) * smooth; }
+            const double hz = std::exp2(lf[i]), oct = std::exp2(lw[i]);
+            liveFreq[i] = float(hz); liveWidth[i] = float(oct);
+            // music gets quieter towards the top: lift the drive so high points still ignite
+            drive[i] = db(p.gainDb) * float(std::clamp(std::sqrt(hz / 300), 0.6, 6.0)); thr[i] = Discharge::threshold(p.voltage);
+            for (int c = 0; c < 2; ++c) { st[c][i].band.set(hz, oct, sr); st[c][i].back.set(hz, std::min(3.0, oct * 1.3), sr); }
+        }
+        first = false; }
+    double sr = 48000, smooth = 0; float relK = 0, peak = 0; int di = 0; unsigned count = 0; bool first = true;
+    std::array<std::array<State, 5>, 2> st;
+    std::array<Lr4, 2> sub, wetHp; std::array<Svf, 2> low, high; std::array<Delay, 2> mixDry {}, lowDelay {}, resDelay {};
+    std::array<double, 5> lf {}, lw {}, tf {}, tw {}; std::array<float, 5> drive {}, thr {};
+};
+}
