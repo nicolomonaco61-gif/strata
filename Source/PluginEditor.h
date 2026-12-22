@@ -12,14 +12,14 @@ class BriciolaEditor : public juce::AudioProcessorEditor, private juce::Timer {
 public:
     explicit BriciolaEditor(BriciolaProcessor&); ~BriciolaEditor() override;
     void paint(juce::Graphics&) override {} void resized() override;
-    void select(int point); void advanced(bool); Graph& graphView() { return graph; }
+    void select(int point); juce::Slider* row(const juce::String& name) { for (auto* a : { &main, &deep }) for (auto* r : *a) if (r->label == name) return r; return nullptr; } void advanced(bool); Graph& graphView() { return graph; }
     static constexpr int kW = 1120, kH = 780;
 private:
     struct Page : juce::Component { juce::Image grain, name; std::vector<std::tuple<juce::Rectangle<int>, juce::String, bool>> heads; Page(); void paint(juce::Graphics&) override; } page; // laid out once, then scaled
     struct Lane { Lane(BriciolaProcessor& p, int k) : steps(p, k), base(k ? "Larghezza" : "Frequenza"), reach(k ? "Quanto varia" : "Quanto si sposta") {} ModePick mode; Steps steps; Switch smooth { "Scatti", "Fluido" }; Row rate { look::u8("Velocità") }, base, reach; Btn count { "8 passi" }, shuffle { "Rimescola" }; };
-    void timerCallback() override { refresh(); } void refresh(); void presetMenu(); void moveMenu(); void askSave(bool movement); void step(int d); void layout(); void changed();
+    void timerCallback() override { refresh(); } void refresh(); void presetMenu(); void moveMenu(); void askSave(bool movement); void step(int d); void layout(); void changed(); void together(Row&, const juce::String& id); void give(int i, const juce::String& id, float v);
     BriciolaProcessor& proc; look::Theme theme; Graph graph; std::array<std::unique_ptr<Lane>, 2> lanes; juce::TooltipWindow tips { this, 600 };
-    juce::OwnedArray<Row> main, mainAll, deep, deepAll; std::array<std::unique_ptr<Btn>, 5> dots; Btn plus { "Aggiungi" }, minus { "Togli" }, prev { "<" }, nextB { ">" }, preset { "Iniziale" }, movePreset { "Movimenti pronti" }, shuffleAll { "Rimescola tutto" }, more { "Avanzate" }, reseed { "Nuova sequenza" }; Switch sub { "Sub distorto", "Sub pulito" }, repeat { "Variabile", "Ripetibile" };
+    juce::OwnedArray<Row> main, mainAll, deep, deepAll; std::array<std::unique_ptr<Btn>, 5> dots; Btn plus { "Aggiungi" }, minus { "Togli" }, prev { "<" }, nextB { ">" }, preset { "Iniziale" }, movePreset { "Movimenti pronti" }, shuffleAll { "Rimescola tutto" }, more { "Avanzate" }, everyone { "Tutti insieme" }, reseed { "Nuova sequenza" }; Switch sub { "Sub distorto", "Sub pulito" }, repeat { "Variabile", "Ripetibile" };
     juce::Label howMany; std::unique_ptr<juce::AlertWindow> ask; int point = 0; bool open = false; juce::Random dice;
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(BriciolaEditor)
 };

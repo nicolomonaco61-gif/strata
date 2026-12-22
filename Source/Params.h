@@ -19,13 +19,15 @@ inline juce::AudioProcessorValueTreeState::ParameterLayout makeLayout() {
     auto logRange = [](float a, float b) { return NormalisableRange<float>(a, b, [](float lo, float hi, float x) { return lo * std::pow(hi / lo, x); }, [](float lo, float hi, float v) { return std::log(v / lo) / std::log(hi / lo); }); };
     const NormalisableRange<float> unit(0, 1);
     StringArray rates; for (auto& r : kRates) rates.add(r.name);
-    const float f[5] { 600, 180, 1800, 4200, 9000 };
+    const float f[5] { 735, 220, 2200, 5100, 9000 };
     for (int i = 0; i < 5; ++i) {
         const String n = "P" + String(i + 1) + " "; auto id = [i](const char* s) { return ids::p(i, s); };
         flag(id("on"), n + "Acceso", i == 0, "Acceso", "Spento");
-        num(id("freq"), n + "Frequenza", logRange(20, 20000), f[i], hz); num(id("travel"), n + "Quanto si sposta", { 0, 4 }, 1.5f, [oct](float v) { return String(CharPointer_UTF8("± ")) + oct(v); });
-        num(id("width"), n + "Larghezza", logRange(1 / 6.f, 3), 1.4f, oct); num(id("wvar"), n + "Quanto varia la larghezza", { 0, 2 }, 0.9f, [](float v) { return String(roundToInt(v * 50)) + " %"; });
-        num(id("voltage"), n + "Voltage", unit, 0.6f, pct); num(id("gain"), n + "Gain", { 0, 48 }, 28, dB); num(id("crumble"), n + "Sbriciola", unit, 0.45f, pct); num(id("feed"), n + "Presa", unit, 0.3f, pct); num(id("blend"), n + String(CharPointer_UTF8("Quantità")), unit, 0.8f, pct); num(id("contain"), n + "Contieni", unit, 0, pct);
+        num(id("freq"), n + "Frequenza", logRange(20, 20000), f[i], hz); num(id("travel"), n + "Quanto si sposta", { 0, 4 }, 2.29f, [oct](float v) { return String(CharPointer_UTF8("± ")) + oct(v); });
+        num(id("width"), n + "Larghezza", logRange(1 / 6.f, 3), 1.1f, oct); num(id("wvar"), n + "Quanto varia la larghezza", { 0, 2 }, 1.13f, [](float v) { return String(roundToInt(v * 50)) + " %"; });
+        // resting place inside the travel, -1..1: part of how a preset is voiced, not shown and not automatable
+        for (auto& [s, d] : { std::pair<const char*, float> { "lean", -.128f }, { "wlean", .313f } }) out.add(std::make_unique<AudioParameterFloat>(ParameterID { id(s), 1 }, n + (s[0] == 'w' ? "Equilibrio larghezza" : "Equilibrio posizione"), NormalisableRange<float>(-1, 1), d, AudioParameterFloatAttributes().withAutomatable(false)));
+        num(id("voltage"), n + "Voltage", unit, 0.6f, pct); num(id("gain"), n + "Gain", { 0, 48 }, 28, dB); num(id("crumble"), n + "Decomposizione", unit, 0.45f, pct); num(id("feed"), n + "Presa", unit, 0.3f, pct); num(id("blend"), n + String(CharPointer_UTF8("Quantità")), unit, 0.8f, pct); num(id("contain"), n + "Contieni", unit, 0, pct);
         for (int k = 0; k < 2; ++k) { const String a = k ? "size" : "pos", b = n + (k ? "Larghezza " : "Posizione ");
             flag(id((a + "Hold").toRawUTF8()), b + "ferma", false, "Fermo", "In movimento"); flag(id((a + "Rnd").toRawUTF8()), b + "modo", false, "Random", "Pattern"); flag(id((a + "Smooth").toRawUTF8()), b + "passaggio", true, "Fluido", "Scatti");
             out.add(std::make_unique<AudioParameterChoice>(ParameterID { id((a + "Rate").toRawUTF8()), 1 }, b + String(CharPointer_UTF8("velocità")), rates, 8)); num(id((a + "Irr").toRawUTF8()), b + String(CharPointer_UTF8("irregolarità")), unit, 0, pct); }

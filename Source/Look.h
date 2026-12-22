@@ -28,10 +28,13 @@ struct Theme : juce::LookAndFeel_V4 {
 // One row: name, value, and a line of ink. Drag anywhere on it; double-click resets.
 struct Row : juce::Slider {
     juce::String label; std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> link;
+    std::function<void(double, double)> byHand; double last = 0; bool hand = false; struct Hand { bool& h; explicit Hand(bool& b) : h(b) { h = true; } ~Hand() { h = false; } };
+    void valueChanged() override { const double v = getValue(), was = last; last = v; if (hand && byHand && v != was) byHand(was, v); }
+    void mouseDrag(const juce::MouseEvent& e) override { Hand h(hand); juce::Slider::mouseDrag(e); } void mouseDoubleClick(const juce::MouseEvent& e) override { Hand h(hand); juce::Slider::mouseDoubleClick(e); } void mouseWheelMove(const juce::MouseEvent& e, const juce::MouseWheelDetails& d) override { Hand h(hand); juce::Slider::mouseWheelMove(e, d); }
     explicit Row(const juce::String& l) : juce::Slider(juce::Slider::LinearHorizontal, juce::Slider::NoTextBox), label(l) { setSliderSnapsToMousePosition(false); setMouseDragSensitivity(220); setTitle(l); setWantsKeyboardFocus(true); }
-    void bind(juce::AudioProcessorValueTreeState& s, const juce::String& id) { link.reset(); link = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(s, id, *this); repaint(); }
+    void bind(juce::AudioProcessorValueTreeState& s, const juce::String& id) { link.reset(); link = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(s, id, *this); last = getValue(); repaint(); }
     void focusGained(FocusChangeType t) override { juce::Slider::focusGained(t); repaint(); } void focusLost(FocusChangeType t) override { juce::Slider::focusLost(t); repaint(); } void mouseEnter(const juce::MouseEvent& e) override { juce::Slider::mouseEnter(e); repaint(); } void mouseExit(const juce::MouseEvent& e) override { juce::Slider::mouseExit(e); repaint(); }
-    bool keyPressed(const juce::KeyPress& k) override { const int d = k == juce::KeyPress::rightKey || k == juce::KeyPress::upKey ? 1 : k == juce::KeyPress::leftKey || k == juce::KeyPress::downKey ? -1 : 0; if (! d) return false; const double st = getInterval() > 0 ? getInterval() / (getMaximum() - getMinimum()) : 0.02; setValue(proportionOfLengthToValue(juce::jlimit(0., 1., valueToProportionOfLength(getValue()) + d * st)), juce::sendNotificationSync); return true; }
+    bool keyPressed(const juce::KeyPress& k) override { const int d = k == juce::KeyPress::rightKey || k == juce::KeyPress::upKey ? 1 : k == juce::KeyPress::leftKey || k == juce::KeyPress::downKey ? -1 : 0; if (! d) return false; const double st = getInterval() > 0 ? getInterval() / (getMaximum() - getMinimum()) : 0.02; Hand h(hand); setValue(proportionOfLengthToValue(juce::jlimit(0., 1., valueToProportionOfLength(getValue()) + d * st)), juce::sendNotificationSync); return true; }
     void paint(juce::Graphics& g) override {
         auto r = getLocalBounds().toFloat(); const bool hot = isMouseOverOrDragging() || hasKeyboardFocus(false); g.setOpacity(isEnabled() ? 1.f : 0.35f); const float a = isEnabled() ? 1.f : 0.35f;
         g.setFont(look::font(16)); g.setColour(look::ink.withMultipliedAlpha(a)); auto t = r.removeFromTop(20); g.drawText(getTextFromValue(getValue()), t, juce::Justification::centredRight); g.setColour((hot ? look::ink : look::faded).withMultipliedAlpha(a)); g.drawText(label, t, juce::Justification::centredLeft);
@@ -40,10 +43,10 @@ struct Row : juce::Slider {
 };
 // Two-way choice bound to an on/off parameter.
 struct Switch : juce::Component {
-    juce::String off, on; std::unique_ptr<juce::ParameterAttachment> link; bool state = false; std::function<void()> changed;
+    juce::String off, on; std::unique_ptr<juce::ParameterAttachment> link; bool state = false; std::function<void()> changed; std::function<void(bool)> byHand;
     Switch(const juce::String& a, const juce::String& b) : off(a), on(b) { setWantsKeyboardFocus(true); setTitle(a + " / " + b); }
     void bind(juce::AudioProcessorValueTreeState& s, const juce::String& id) { link.reset(); link = std::make_unique<juce::ParameterAttachment>(*s.getParameter(id), [this](float v) { state = v > 0.5f; repaint(); if (changed) changed(); }); link->sendInitialUpdate(); }
-    void flip(bool v) { if (link && isEnabled()) link->setValueAsCompleteGesture(v ? 1.f : 0.f); }
+    void flip(bool v) { if (link && isEnabled()) { link->setValueAsCompleteGesture(v ? 1.f : 0.f); if (byHand) byHand(v); } }
     void mouseDown(const juce::MouseEvent& e) override { flip(e.x > getWidth() / 2); } bool keyPressed(const juce::KeyPress& k) override { if (k != juce::KeyPress::spaceKey && k != juce::KeyPress::returnKey) return false; flip(! state); return true; }
     void focusGained(FocusChangeType) override { repaint(); } void focusLost(FocusChangeType) override { repaint(); }
     void paint(juce::Graphics& g) override { const float a = isEnabled() ? 1.f : .35f; auto r = getLocalBounds().toFloat().reduced(.5f); g.setColour(look::ink.withAlpha(a)); g.drawRoundedRectangle(r, r.getHeight() / 2, hasKeyboardFocus(true) ? 2.f : 1.f); auto l = r.removeFromLeft(r.getWidth() / 2); g.fillRoundedRectangle(state ? r : l, r.getHeight() / 2);

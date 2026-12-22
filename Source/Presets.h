@@ -46,9 +46,10 @@ inline void apply(BriciolaProcessor& p, const Move& m) { // linked movements giv
 inline void apply(BriciolaProcessor& p, const Sound& s) {
     for (auto* q : p.getParameters()) if (auto* r = dynamic_cast<juce::RangedAudioParameter*>(q)) r->setValueNotifyingHost(r->getDefaultValue());
     for (int i = 0; i < 5; ++i) { const bool on = i < (int) s.pts.size(); p.set(ids::p(i, "on"), on); if (! on) continue; const auto& t = s.pts[(size_t) i]; auto w = [&](const char* id, float v) { p.set(ids::p(i, id), v); };
-        w("freq", std::sqrt(t.min * t.max)); w("travel", std::log2(t.max / t.min) / 2); w("width", t.width); w("wvar", .9f); w("voltage", t.volt); w("gain", t.gain); w("crumble", t.crumble); w("feed", t.feed); w("blend", t.blend); }
+        const float c = std::sqrt(t.min * t.max); w("freq", c); w("lean", std::log(t.freq / c) / std::log(t.max / c)); w("travel", std::log2(t.max / t.min) / 2); const float lo = juce::jmax(1 / 6.f, t.width / 2.5f), hi = juce::jmin(3.f, t.width * 1.7f); const float wc = std::sqrt(lo * hi); w("width", wc); w("wlean", std::log(t.width / wc) / std::log(hi / wc)); w("wvar", std::log2(hi / lo) / 2); w("voltage", t.volt); w("gain", t.gain); w("crumble", t.crumble); w("feed", t.feed); w("blend", t.blend); }
     p.set("subOn", s.sub > 0); if (s.sub > 0) p.set("subFreq", s.sub); p.set("warmth", s.warmth);
-    for (auto& m : moves()) if (juce::String(m.name) == s.move) apply(p, m); p.presetName = s.name; }
+    for (auto& m : moves()) if (juce::String(m.name) == s.move) apply(p, m);
+    p.presetName = s.name; }
 // A fresh drawn pattern for one point: kind 0 = where it goes, 1 = how wide it is.
 inline void randomise(BriciolaProcessor& p, int i, int kind, juce::Random& r) {
     const juce::String a = kind ? "size" : "pos"; auto s = [&](const char* id, float v) { p.set(ids::p(i, (a + id).toRawUTF8()), v); }; auto pick = [&](std::initializer_list<const char*> l) { return (float) rateIndex(l.begin()[r.nextInt((int) l.size())]); };
@@ -64,7 +65,7 @@ inline juce::File folder(bool movement) {
     base = base.getChildFile("Audio/Presets");
    #endif
     return base.getChildFile("Briciola").getChildFile(movement ? "Movimento" : "Suoni"); }
-inline bool isMovement(const juce::String& id) { return id.contains("_pos") || id.contains("_size") || id.endsWith("_travel") || id.endsWith("_wvar"); }
+inline bool isMovement(const juce::String& id) { return id.contains("_pos") || id.contains("_size") || id.endsWith("_travel") || id.endsWith("_wvar") || id.endsWith("lean"); }
 inline bool save(BriciolaProcessor& p, const juce::String& name, bool movement) {
     const auto clean = juce::File::createLegalFileName(name.trim()); if (clean.isEmpty()) return false;
     if (! movement) p.presetName = clean; auto f = folder(movement).getChildFile(clean + ".briciola"); if (! f.getParentDirectory().createDirectory()) return false;
