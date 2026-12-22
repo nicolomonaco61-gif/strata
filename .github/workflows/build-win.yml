@@ -56,11 +56,17 @@ jobs:
         shell: pwsh
         run: |
           $ver = (Get-Content VERSION -TotalCount 1).Trim()
-          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
-          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress; $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" }
-          & $iscc "/DVer=$ver" packaging\windows\strata.iss
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          Get-ChildItem dist-win
+          New-Item -ItemType Directory -Force dist-win | Out-Null
+          $iscc = Get-ChildItem -Path "${env:ProgramFiles(x86)}","${env:ProgramFiles}","${env:LOCALAPPDATA}\Programs" -Filter ISCC.exe -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty FullName
+          if (-not $iscc) {
+            choco install innosetup -y --no-progress *> dist-win/choco-log.txt
+            $iscc = Get-ChildItem -Path "${env:ProgramFiles(x86)}","${env:ProgramFiles}" -Filter ISCC.exe -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty FullName
+          }
+          "ISCC: $iscc" | Out-File dist-win/iscc-log.txt
+          & $iscc "/DVer=$ver" packaging\windows\strata.iss *>> dist-win/iscc-log.txt
+          $rc = $LASTEXITCODE
+          Get-Content dist-win/iscc-log.txt -Tail 30
+          exit $rc
 
       - name: Publish to 'builds-windows' branch
         if: always()
