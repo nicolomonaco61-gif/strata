@@ -18,10 +18,11 @@ with open('components.plist','rb') as f: items = plistlib.load(f)
 for it in items:
     it['BundleIsRelocatable'] = False
     it['BundleOverwriteAction'] = 'upgrade'
+    it['BundleIsVersionChecked'] = False
 with open('components.plist','wb') as f: plistlib.dump(items, f)
 print(items)
 PY
-chmod +x packaging/scripts/postinstall
+chmod +x packaging/scripts/postinstall packaging/scripts/preinstall
 pkgbuild --root "$ROOT" --component-plist components.plist \
   --identifier com.strataaudio.strata.pkg --version "$VERSION" \
   --install-location / --scripts packaging/scripts STRATA-core.pkg

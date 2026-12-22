@@ -1,0 +1,5 @@
+#!/bin/bash
+# remove any previous STRATA so the new version always replaces it
+rm -rf "/Library/Audio/Plug-Ins/VST3/STRATA.vst3" "/Library/Audio/Plug-Ins/Components/STRATA.component"
+rm -rf "$HOME/Library/Audio/Plug-Ins/VST3/STRATA.vst3" "$HOME/Library/Audio/Plug-Ins/Components/STRATA.component" 2>/dev/null
+exit 0
