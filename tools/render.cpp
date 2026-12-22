@@ -3,10 +3,11 @@
 #include <chrono>
 #include <cstdio>
 #include <string>
+#include <vector>
 using namespace scintilla;
-static PointParams pt(float f, float lo, float hi, float w, float volt, float gain, float blend, double step, bool rnd, bool smooth, std::vector<float> pat = {}) {
+static PointParams pt(float f, float lo, float hi, float w, float volt, float gain, float blend, double step, bool rnd, bool smooth, Pattern pat = {}) {
     PointParams p; p.on = true; p.freq = f; p.minFreq = lo; p.maxFreq = hi; p.width = w; p.minWidth = 0.4f; p.maxWidth = 2.2f; p.voltage = volt; p.gainDb = gain; p.blend = blend;
-    p.position.stepBeats = step; p.position.random = rnd; p.position.smooth = smooth; if (! pat.empty()) p.position.pattern = pat; return p; }
+    p.position.stepBeats = step; p.position.random = rnd; p.position.smooth = smooth; if (pat.n > 0) p.position.pattern = pat; return p; }
 static Params preset(const std::string& n) {
     Params q; auto& p = q.points;
     if (n == "bass-fluid") p[0] = pt(600, 160, 5000, 1.2f, 0.65f, 26, 1, 2, false, true, { -1, 1, -0.4f, 0.7f });

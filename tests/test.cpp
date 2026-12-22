@@ -1,5 +1,6 @@
 #include "../core/Engine.h"
 #include <cstdio>
+#include <vector>
 using namespace scintilla; int fails = 0;
 #define CHECK(c, ...) do { bool pass_ = (c); if (!pass_) ++fails; printf("%s  %s  ", pass_ ? "ok  " : "FAIL", #c); printf(__VA_ARGS__); puts(""); } while (0)
 using V = std::vector<float>;

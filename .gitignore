@@ -1,3 +1,7 @@
 build/
 out/
+JUCE/
+pkgroot/
+dist/
+components.plist
 __pycache__/
