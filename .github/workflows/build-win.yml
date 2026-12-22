@@ -63,7 +63,7 @@ jobs:
             $iscc = Get-ChildItem -Path "${env:ProgramFiles(x86)}","${env:ProgramFiles}" -Filter ISCC.exe -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty FullName
           }
           "ISCC: $iscc" | Out-File dist-win/iscc-log.txt
-          & $iscc "/DVer=$ver" packaging\windows\strata.iss *>> dist-win/iscc-log.txt
+          & $iscc "/DStrataVer=$ver" packaging\windows\strata.iss *>> dist-win/iscc-log.txt
           $rc = $LASTEXITCODE
           Get-Content dist-win/iscc-log.txt -Tail 30
           exit $rc
