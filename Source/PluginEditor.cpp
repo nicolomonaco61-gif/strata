@@ -3,6 +3,7 @@
 // stipple, photocopied paper cards, ink-bleed and halftone-blur type.
 #include "PluginEditor.h"
 #include "BinaryData.h"
+#include <cstring>
 
 using namespace juce;
 

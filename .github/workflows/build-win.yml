@@ -1,0 +1,74 @@
+name: build-win
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-win
+  cancel-in-progress: true
+
+jobs:
+  win:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: JUCE (cached)
+        id: juce
+        uses: actions/cache@v4
+        with:
+          path: JUCE
+          key: juce-8.0.4-windows
+
+      - name: Get JUCE
+        if: steps.juce.outputs.cache-hit != 'true'
+        shell: bash
+        run: git clone --depth 1 --branch 8.0.4 https://github.com/juce-framework/JUCE.git JUCE
+
+      - name: Configure
+        shell: bash
+        run: cmake -B build -G "Visual Studio 17 2022" -A x64
+
+      - name: Build VST3
+        shell: bash
+        run: |
+          mkdir -p dist-win
+          set +e
+          cmake --build build --config Release --target STRATA_VST3 -- /m /v:minimal > dist-win/build-log.txt 2>&1
+          rc=$?
+          grep -E "error|STRATA.vst3" dist-win/build-log.txt | head -60
+          exit $rc
+
+      - name: Installer (Inno Setup)
+        shell: pwsh
+        run: |
+          $ver = (Get-Content VERSION -TotalCount 1).Trim()
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress; $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" }
+          & $iscc "/DVer=$ver" packaging\windows\strata.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Get-ChildItem dist-win
+
+      - name: Publish to 'builds-windows' branch
+        if: always()
+        shell: bash
+        run: |
+          VERSION=$(cat VERSION)
+          mkdir -p dist-win
+          tail -c 200000 dist-win/build-log.txt > dist-win/build-log-tail.txt 2>/dev/null || true
+          rm -f dist-win/build-log.txt
+          RESULT=FAIL; ls dist-win/*.exe >/dev/null 2>&1 && RESULT=OK
+          cd dist-win
+          git init -q
+          git config user.name "strata-ci"
+          git config user.email "ci@strata.local"
+          git checkout -q -b builds-windows
+          git add -A
+          git commit -q -m "STRATA $VERSION windows build from ${GITHUB_SHA::7} BUILD=$RESULT"
+          git push -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" builds-windows

@@ -4,3 +4,4 @@ dist/
 pkgroot/
 *.pkg
 .DS_Store
+dist-win/
