@@ -23,6 +23,13 @@ public:
     static constexpr int kLatency = Oversampler4::kLatency;
     Params params;
     std::array<float, 5> liveFreq {}, liveWidth {}, liveArc {}; // for the graph
+    struct Place { double freq, width; };
+    static double travel(double c, double lo, double hi, double m) { // log-space, stays inside the area
+        c = std::clamp(c, lo, hi); return m >= 0 ? c * std::pow(hi / c, m) : c * std::pow(lo / c, -m); }
+    // where a point is at a given song position: shared by the sound and the graph
+    static Place place(const PointParams& p, const Params& g, double beats, int i) {
+        const double m = moveValue(p.position, beats, g.seed, i * 2) * g.motionAmount, w = moveValue(p.link ? p.position : p.size, beats, g.seed, p.link ? i * 2 : i * 2 + 1) * g.motionAmount;
+        return { std::clamp(travel(p.freq, p.minFreq, p.maxFreq, m) * std::pow(2.0, double(g.shiftOct)), 20.0, 20000.0), std::clamp(travel(p.width, p.minWidth, p.maxWidth, w) * g.widthScale, 1 / 6.0, 3.0) }; }
     void prepare(double rate) {
         sr = rate; smooth = 1 - std::exp(-1 / (0.0006 * sr / 2)); // two stages: soft start, settled in ~3 ms
         relK = float(std::exp(-1 / (0.05 * sr))); relIn = float(1 - std::exp(-1 / (0.01 * sr))); fade = float(1 - std::exp(-1 / (0.005 * sr / 2))); reset(); }
@@ -75,8 +82,6 @@ private:
     struct State { Band band, back; Oversampler4 os; Discharge arc; Delay delay {}; };
     static float db(float d) { return std::pow(10.f, d / 20); }
     double swap(Delay& d, float x) { const float y = d[di]; d[di] = x; return y; }
-    static double travel(double c, double lo, double hi, double m) { // log-space, stays inside the area
-        c = std::clamp(c, lo, hi); return m >= 0 ? c * std::pow(hi / c, m) : c * std::pow(lo / c, -m); }
     void update(double beats) {
         for (int c = 0; c < 2; ++c) { sub[c].set(params.subFreq, sr); wetHp[c].set(params.subFreq, sr); low[c].set(250, 0.707, sr); high[c].set(4000, 0.707, sr); }
         for (int i = 0; i < 5; ++i) {
@@ -86,11 +91,7 @@ private:
             const bool now = p.on || amount[i] > 1e-4f;
             if (now && ! active[i]) for (int c = 0; c < 2; ++c) { auto& q = st[c][i]; q.band.reset(); q.back.reset(); q.os.reset(); q.arc.reset(uint32_t(i + 1)); q.delay.fill(0); }
             const bool snap = first || (now && ! active[i]); active[i] = now; if (! now) { liveArc[i] = 0; continue; }
-            const Motion& ws = p.link ? p.position : p.size;
-            const double m = moveValue(p.position, beats, params.seed, i * 2) * params.motionAmount;
-            const double w = moveValue(ws, beats, params.seed, p.link ? i * 2 : i * 2 + 1) * params.motionAmount;
-            const double f = std::log2(std::clamp(travel(p.freq, p.minFreq, p.maxFreq, m) * std::pow(2.0, double(params.shiftOct)), 20.0, std::min(20000.0, sr * 0.45)));
-            const double o = std::log2(std::clamp(travel(p.width, p.minWidth, p.maxWidth, w) * params.widthScale, 1 / 6.0, 3.0));
+            const Place to = place(p, params, beats, i); const double f = std::log2(std::min(to.freq, sr * 0.45)), o = std::log2(to.width);
             if (snap) { lf[i] = tf[i] = f; lw[i] = tw[i] = o; }
             else { tf[i] += (f - tf[i]) * smooth; lf[i] += (tf[i] - lf[i]) * smooth; tw[i] += (o - tw[i]) * smooth; lw[i] += (tw[i] - lw[i]) * smooth; }
             const double hz = std::exp2(lf[i]), oct = std::exp2(lw[i]);

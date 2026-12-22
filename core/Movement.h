@@ -10,7 +10,7 @@ struct Pattern { // fixed storage: safe to copy on the audio thread
     Pattern(std::initializer_list<float> l = {}) { for (float x : l) if (n < 32) v[size_t(n++)] = x; }
 };
 struct Motion {
-    bool random = false, smooth = true;
+    bool hold = false, random = false, smooth = true;
     double stepBeats = 0.5;              // duration of one step (1/8 = 0.5 beats)
     float irregularity = 0;              // 0 = on the grid, 1 = free timing (random only)
     Pattern pattern { -1, 1 }; // 1..32 steps in [-1,1]
@@ -21,6 +21,7 @@ inline float hash01(uint32_t seed, int stream, int64_t i) {
     return float(z >> 40) / 16777216.f;
 }
 inline float moveValue(const Motion& m, double beats, uint32_t seed, int stream) {
+    if (m.hold) return 0;
     const double t = beats / m.stepBeats;
     int64_t i = (int64_t) std::floor(t);
     auto edge = [&](int64_t k) { // jitter < half a step each way, so edges never swap order

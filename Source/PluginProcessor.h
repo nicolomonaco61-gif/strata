@@ -19,6 +19,9 @@ public:
     scintilla::Motion motion(int point, int kind) const;
     float value(const juce::String& id) const { return apvts.getRawParameterValue(id)->load(); }
     void set(const juce::String& id, float realValue);
+    scintilla::PointParams point(int) const; scintilla::Engine::Place place(int point, double beats) const; int count() const { int n = 0; for (auto& r : raw) n += *r.on > .5f; return n; }
+    std::atomic<int> held { -1 }; // a dot in the user's hand stands still
+    std::atomic<uint32_t> blocks { 0 }; double viewBeats = 0; // interface clock: keeps going when the host sends no audio
     uint32_t seed() const { return liveSeed.load(); }
     juce::ValueTree fullState(); void applyState(const juce::ValueTree&);
     juce::String presetName { "Iniziale" };
@@ -27,7 +30,7 @@ public:
     static constexpr int kScope = 1 << 14; std::array<std::atomic<float>, kScope> scope {}; std::atomic<int> scopePos { 0 };
 private:
     struct Slot { std::array<std::atomic<float>, 32> v {}; std::atomic<int> n { 0 }; }; Slot slots[5][2];
-    struct Raw { std::atomic<float>*on, *freq, *min, *max, *width, *wmin, *wmax, *voltage, *gain, *crumble, *feed, *blend, *contain, *link, *rnd[2], *smooth[2], *rate[2], *irr[2]; } raw[5];
+    struct Raw { std::atomic<float>*on, *freq, *travel, *width, *wvar, *voltage, *gain, *crumble, *feed, *blend, *contain, *hold[2], *rnd[2], *smooth[2], *rate[2], *irr[2]; } raw[5];
     std::atomic<float>*subOn, *subFreq, *input, *low, *high, *warmth, *mix, *output, *shift, *wscale, *amount, *repeat, *seedParam;
     void pull(); scintilla::Engine engine; std::vector<float> spare; double beats = 0; bool wasPlaying = false; std::atomic<uint32_t> liveSeed { 1 }; uint32_t fresh = 1;
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(BriciolaProcessor)

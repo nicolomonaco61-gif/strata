@@ -38,35 +38,33 @@ inline const std::vector<Sound>& sounds() { static const std::vector<Sound> s {
     { "Voci", "Doppio in fiamme", "Deriva", 120, .8f, { { 700, 300, 1800, 1.4f, .6f, 28, .3f, .2f, .6f }, { 3200, 1800, 7000, 1.2f, .5f, 28, .5f, .2f, .5f } } },
     { "Voci", "Sussurro elettrico", "Deriva", 150, .5f, { { 4000, 2000, 10000, 1.6f, .35f, 30, .7f, .4f, .45f } } } }; return s; }
 inline int rateIndex(const char* n) { for (int i = 0; i < kNumRates; ++i) if (juce::String(kRates[i].name) == n) return i; jassertfalse; return 8; }
-inline void apply(BriciolaProcessor& p, const Move& m) {
-    for (int i = 0; i < 5; ++i) { auto s = [&](const char* id, float v) { p.set(ids::p(i, id), v); };
-        s("posRnd", m.rnd); s("posSmooth", m.smooth); s("posRate", (float) rateIndex(m.rate)); s("posIrr", m.irr); s("link", m.link); s("sizeRnd", m.wRnd); s("sizeSmooth", m.wSmooth); s("sizeRate", (float) rateIndex(m.wRate)); s("sizeIrr", m.irr);
-        Pattern a = m.pos, b = m.size; // each further point starts a little later in the pattern
-        for (int k = 0; k < a.n; ++k) a.v[(size_t) k] = m.pos.v[(size_t) ((k + i) % m.pos.n)]; for (int k = 0; k < b.n; ++k) b.v[(size_t) k] = m.size.v[(size_t) ((k + i) % m.size.n)];
-        p.setPattern(i, 0, a); p.setPattern(i, 1, b); } }
+inline bool still(const Pattern& q) { for (int k = 0; k < q.n; ++k) if (q.v[(size_t) k] != 0) return false; return true; }
+inline void apply(BriciolaProcessor& p, const Move& m) { // linked movements give the width the same motion as the position
+    for (int i = 0; i < 5; ++i) for (int k = 0; k < 2; ++k) { const bool own = k == 1 && ! m.link; const juce::String a = k ? "size" : "pos"; auto s = [&](const char* id, float v) { p.set(ids::p(i, (a + id).toRawUTF8()), v); };
+        const auto& pat = own ? m.size : m.pos; const bool rnd = own ? m.wRnd : m.rnd; s("Hold", ! rnd && still(pat)); s("Rnd", rnd); s("Smooth", own ? m.wSmooth : m.smooth); s("Rate", (float) rateIndex(own ? m.wRate : m.rate)); s("Irr", m.irr);
+        Pattern q = still(pat) ? Pattern { -1, 1 } : pat; const Pattern from = q; for (int n = 0; n < q.n; ++n) q.v[(size_t) n] = from.v[(size_t) ((n + i) % from.n)]; p.setPattern(i, k, q); } } // each further point starts a little later
 inline void apply(BriciolaProcessor& p, const Sound& s) {
     for (auto* q : p.getParameters()) if (auto* r = dynamic_cast<juce::RangedAudioParameter*>(q)) r->setValueNotifyingHost(r->getDefaultValue());
     for (int i = 0; i < 5; ++i) { const bool on = i < (int) s.pts.size(); p.set(ids::p(i, "on"), on); if (! on) continue; const auto& t = s.pts[(size_t) i]; auto w = [&](const char* id, float v) { p.set(ids::p(i, id), v); };
-        w("freq", t.freq); w("min", t.min); w("max", t.max); w("width", t.width); w("wmin", juce::jmax(1 / 6.f, t.width / 2.5f)); w("wmax", juce::jmin(3.f, t.width * 1.7f)); w("voltage", t.volt); w("gain", t.gain); w("crumble", t.crumble); w("feed", t.feed); w("blend", t.blend); }
+        w("freq", std::sqrt(t.min * t.max)); w("travel", std::log2(t.max / t.min) / 2); w("width", t.width); w("wvar", .9f); w("voltage", t.volt); w("gain", t.gain); w("crumble", t.crumble); w("feed", t.feed); w("blend", t.blend); }
     p.set("subOn", s.sub > 0); if (s.sub > 0) p.set("subFreq", s.sub); p.set("warmth", s.warmth);
     for (auto& m : moves()) if (juce::String(m.name) == s.move) apply(p, m); p.presetName = s.name; }
-// A fresh drawn movement for one point: always on the beat, so it can be edited by hand afterwards.
-inline void randomise(BriciolaProcessor& p, int i, juce::Random& r) {
-    auto s = [&](const char* id, float v) { p.set(ids::p(i, id), v); }; auto pick = [&](std::initializer_list<const char*> l) { return (float) rateIndex(l.begin()[r.nextInt((int) l.size())]); };
-    auto draw = [&] { const int cells[] { 2, 4, 4, 8, 8, 16 }; Pattern q; q.n = cells[r.nextInt(6)]; const int motif = q.n > 4 && r.nextBool() ? q.n / 2 : q.n; const int style = r.nextInt(3); float x = r.nextFloat() * 2 - 1;
-        for (int k = 0; k < q.n; ++k) { if (k < motif) x = style == 0 ? r.nextFloat() * 2 - 1 : style == 1 ? juce::jlimit(-1.f, 1.f, x + (r.nextFloat() - .5f) * 1.6f) : (k % 2 ? 1.f : -1.f) * (.3f + .7f * r.nextFloat()); q.v[(size_t) k] = k < motif || r.nextInt(4) == 0 ? (k < motif ? x : r.nextFloat() * 2 - 1) : q.v[(size_t) (k - motif)]; }
-        float lo = 1, hi = -1; for (int k = 0; k < q.n; ++k) { lo = juce::jmin(lo, q.v[(size_t) k]); hi = juce::jmax(hi, q.v[(size_t) k]); } // always travels
-        if (hi - lo < 1.2f) for (int k = 0; k < q.n; ++k) q.v[(size_t) k] = hi - lo < .01f ? (k % 2 ? .8f : -.8f) : juce::jmap(q.v[(size_t) k], lo, hi, -.8f, .8f);
-        return q; };
-    const bool smooth = r.nextBool(); s("posRnd", 0); s("posSmooth", smooth); s("posRate", smooth ? pick({ "1/8", "1/4", "1/4", "1/2", "1 battuta" }) : pick({ "1/16", "1/8", "1/8", "1/8.", "1/4" })); s("posIrr", 0);
-    const bool wide = r.nextBool(); s("sizeRnd", 0); s("sizeSmooth", wide); s("sizeRate", pick({ "1/16", "1/8", "1/4", "1/2" })); s("sizeIrr", 0); s("link", r.nextInt(3) == 0); p.setPattern(i, 0, draw()); p.setPattern(i, 1, draw()); }
+// A fresh drawn pattern for one point: kind 0 = where it goes, 1 = how wide it is.
+inline void randomise(BriciolaProcessor& p, int i, int kind, juce::Random& r) {
+    const juce::String a = kind ? "size" : "pos"; auto s = [&](const char* id, float v) { p.set(ids::p(i, (a + id).toRawUTF8()), v); }; auto pick = [&](std::initializer_list<const char*> l) { return (float) rateIndex(l.begin()[r.nextInt((int) l.size())]); };
+    const int cells[] { 4, 4, 8, 8, 8, 16 }; Pattern q; q.n = cells[r.nextInt(6)]; const int motif = q.n > 4 && r.nextBool() ? q.n / 2 : q.n, style = r.nextInt(3); float x = r.nextFloat() * 2 - 1;
+    for (int k = 0; k < q.n; ++k) { if (k < motif) x = style == 0 ? r.nextFloat() * 2 - 1 : style == 1 ? juce::jlimit(-1.f, 1.f, x + (r.nextFloat() - .5f) * 1.6f) : (k % 2 ? 1.f : -1.f) * (.3f + .7f * r.nextFloat()); q.v[(size_t) k] = k < motif ? x : r.nextInt(4) == 0 ? r.nextFloat() * 2 - 1 : q.v[(size_t) (k - motif)]; }
+    float lo = 1, hi = -1; for (int k = 0; k < q.n; ++k) { lo = juce::jmin(lo, q.v[(size_t) k]); hi = juce::jmax(hi, q.v[(size_t) k]); }
+    if (hi - lo < 1.2f) for (int k = 0; k < q.n; ++k) q.v[(size_t) k] = hi - lo < .01f ? (k % 2 ? .8f : -.8f) : juce::jmap(q.v[(size_t) k], lo, hi, -.8f, .8f); // always travels
+    const bool smooth = r.nextBool(); s("Hold", 0); s("Rnd", 0); s("Smooth", smooth); s("Rate", smooth ? pick({ "1/8", "1/4", "1/4", "1/2" }) : pick({ "1/16", "1/8", "1/8", "1/8.", "1/4" })); p.setPattern(i, kind, q);
+    const auto reach = ids::p(i, kind ? "wvar" : "travel"); if (p.value(reach) < .5f) p.set(reach, 1.2f); }
 inline juce::File folder(bool movement) {
     auto base = juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory);
    #if JUCE_MAC
     base = base.getChildFile("Audio/Presets");
    #endif
     return base.getChildFile("Briciola").getChildFile(movement ? "Movimento" : "Suoni"); }
-inline bool isMovement(const juce::String& id) { return id.contains("_pos") || id.contains("_size") || id.endsWith("_link"); }
+inline bool isMovement(const juce::String& id) { return id.contains("_pos") || id.contains("_size") || id.endsWith("_travel") || id.endsWith("_wvar"); }
 inline bool save(BriciolaProcessor& p, const juce::String& name, bool movement) {
     const auto clean = juce::File::createLegalFileName(name.trim()); if (clean.isEmpty()) return false;
     if (! movement) p.presetName = clean; auto f = folder(movement).getChildFile(clean + ".briciola"); if (! f.getParentDirectory().createDirectory()) return false;

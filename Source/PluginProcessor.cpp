@@ -4,21 +4,23 @@ using namespace juce;
 BriciolaProcessor::BriciolaProcessor() : AudioProcessor(BusesProperties().withInput("Input", AudioChannelSet::stereo()).withOutput("Output", AudioChannelSet::stereo())), apvts(*this, nullptr, "BRICIOLA", makeLayout()) {
     auto g = [&](const String& id) { auto* p = apvts.getRawParameterValue(id); jassert(p); return p; };
     for (int i = 0; i < 5; ++i) { auto q = [&](const char* s) { return g(ids::p(i, s)); };
-        raw[i] = { q("on"), q("freq"), q("min"), q("max"), q("width"), q("wmin"), q("wmax"), q("voltage"), q("gain"), q("crumble"), q("feed"), q("blend"), q("contain"), q("link"),
+        raw[i] = { q("on"), q("freq"), q("travel"), q("width"), q("wvar"), q("voltage"), q("gain"), q("crumble"), q("feed"), q("blend"), q("contain"), { q("posHold"), q("sizeHold") },
                    { q("posRnd"), q("sizeRnd") }, { q("posSmooth"), q("sizeSmooth") }, { q("posRate"), q("sizeRate") }, { q("posIrr"), q("sizeIrr") } };
-        for (int k = 0; k < 2; ++k) setPattern(i, k, { -1, 1 }); }
+        static const scintilla::Pattern start[5] { { -1, 1, -.3f, .6f }, { .8f, -.8f }, { 0, 1, -1, .4f }, { -1, -.2f, .5f, 1 }, { 1, -.6f, .2f, -1 } }; setPattern(i, 0, start[i]); setPattern(i, 1, { -.8f, .8f }); }
     subOn = g("subOn"); subFreq = g("subFreq"); input = g("input"); low = g("low"); high = g("high"); warmth = g("warmth"); mix = g("mix"); output = g("output"); shift = g("shift"); wscale = g("wscale"); amount = g("amount"); repeat = g("repeat"); seedParam = g("seed");
 }
 bool BriciolaProcessor::isBusesLayoutSupported(const BusesLayout& l) const { const auto o = l.getMainOutputChannelSet(); return o == l.getMainInputChannelSet() && (o == AudioChannelSet::mono() || o == AudioChannelSet::stereo()); }
 void BriciolaProcessor::set(const String& id, float v) { if (auto* p = apvts.getParameter(id)) p->setValueNotifyingHost(p->convertTo0to1(v)); }
 scintilla::Pattern BriciolaProcessor::pattern(int i, int k) const { scintilla::Pattern p; p.n = jlimit(1, 32, slots[i][k].n.load()); for (int s = 0; s < 32; ++s) p.v[(size_t) s] = slots[i][k].v[(size_t) s].load(std::memory_order_relaxed); return p; }
 void BriciolaProcessor::setPattern(int i, int k, const scintilla::Pattern& p) { for (int s = 0; s < 32; ++s) slots[i][k].v[(size_t) s].store(jlimit(-1.f, 1.f, p.v[(size_t) s]), std::memory_order_relaxed); slots[i][k].n.store(jlimit(1, 32, p.n)); }
-scintilla::Motion BriciolaProcessor::motion(int i, int k) const { scintilla::Motion m; const auto& r = raw[i]; m.random = *r.rnd[k] > 0.5f; m.smooth = *r.smooth[k] > 0.5f; m.stepBeats = kRates[jlimit(0, kNumRates - 1, (int) r.rate[k]->load())].beats; m.irregularity = *r.irr[k]; m.pattern = pattern(i, k); return m; }
+scintilla::Motion BriciolaProcessor::motion(int i, int k) const { scintilla::Motion m; const auto& r = raw[i]; m.hold = *r.hold[k] > 0.5f; m.random = *r.rnd[k] > 0.5f; m.smooth = *r.smooth[k] > 0.5f; m.stepBeats = kRates[jlimit(0, kNumRates - 1, (int) r.rate[k]->load())].beats; m.irregularity = *r.irr[k]; m.pattern = pattern(i, k); return m; }
+scintilla::PointParams BriciolaProcessor::point(int i) const {
+    scintilla::PointParams p; const auto& r = raw[i]; const float t = std::exp2(r.travel->load()), v = std::exp2(r.wvar->load());
+    p.on = *r.on > 0.5f; p.freq = *r.freq; p.minFreq = std::max(20.f, p.freq / t); p.maxFreq = std::min(20000.f, p.freq * t); p.width = *r.width; p.minWidth = std::max(1 / 6.f, p.width / v); p.maxWidth = std::min(3.f, p.width * v);
+    p.voltage = *r.voltage; p.gainDb = *r.gain; p.crumble = *r.crumble; p.feed = *r.feed; p.blend = *r.blend; p.contain = *r.contain; p.link = false; p.position = motion(i, 0); p.size = motion(i, 1); if (held == i) p.position.hold = p.size.hold = true; return p; }
+scintilla::Engine::Place BriciolaProcessor::place(int i, double at) const { scintilla::Params g; g.shiftOct = *shift; g.widthScale = *wscale; g.motionAmount = *amount; g.seed = liveSeed; return scintilla::Engine::place(point(i), g, at, i); }
 void BriciolaProcessor::pull() {
-    auto& q = engine.params;
-    for (int i = 0; i < 5; ++i) { auto& p = q.points[(size_t) i]; const auto& r = raw[i];
-        p.on = *r.on > 0.5f; p.freq = *r.freq; p.minFreq = std::min(r.min->load(), r.max->load()); p.maxFreq = std::max(r.min->load(), r.max->load()); p.width = *r.width; p.minWidth = std::min(r.wmin->load(), r.wmax->load()); p.maxWidth = std::max(r.wmin->load(), r.wmax->load());
-        p.voltage = *r.voltage; p.gainDb = *r.gain; p.crumble = *r.crumble; p.feed = *r.feed; p.blend = *r.blend; p.contain = *r.contain; p.link = *r.link > 0.5f; p.position = motion(i, 0); p.size = motion(i, 1); }
+    auto& q = engine.params; for (int i = 0; i < 5; ++i) q.points[(size_t) i] = point(i);
     q.subClean = *subOn > 0.5f; q.subFreq = *subFreq; q.inputDb = *input; q.lowDb = *low; q.highDb = *high; q.warmth = *warmth; q.mix = *mix; q.outputDb = *output; q.shiftOct = *shift; q.widthScale = *wscale; q.motionAmount = *amount;
     q.seed = *repeat > 0.5f ? (uint32_t) seedParam->load() : fresh; liveSeed = q.seed;
 }
@@ -33,7 +35,7 @@ void BriciolaProcessor::processBlock(AudioBuffer<float>& b, MidiBuffer&) {
     for (int from = 0; from < n; from += (int) spare.size()) { const int len = jmin(n - from, (int) spare.size()); float* L = b.getWritePointer(0, from); float* R = spare.data();
         if (b.getNumChannels() > 1) R = b.getWritePointer(1, from); else std::copy(L, L + len, R);
         engine.process(L, R, len, at + from * bpm / 60 / getSampleRate(), bpm); }
-    beats = at + n * bpm / 60 / getSampleRate(); liveBeats = beats; liveBpm = bpm;
+    beats = at + n * bpm / 60 / getSampleRate(); liveBeats = beats; liveBpm = bpm; ++blocks;
     for (size_t i = 0; i < 5; ++i) { liveFreq[i] = engine.liveFreq[i]; liveWidth[i] = engine.liveWidth[i]; liveArc[i] = engine.liveArc[i]; }
     int w = scopePos.load(); for (int s = 0; s < n; ++s) { scope[(size_t) w].store(b.getSample(0, s), std::memory_order_relaxed); w = (w + 1) & (kScope - 1); } scopePos = w;
 }

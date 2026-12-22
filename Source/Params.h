@@ -23,12 +23,11 @@ inline juce::AudioProcessorValueTreeState::ParameterLayout makeLayout() {
     for (int i = 0; i < 5; ++i) {
         const String n = "P" + String(i + 1) + " "; auto id = [i](const char* s) { return ids::p(i, s); };
         flag(id("on"), n + "Acceso", i == 0, "Acceso", "Spento");
-        num(id("freq"), n + "Frequenza", logRange(20, 20000), f[i], hz); num(id("min"), n + "Limite basso", logRange(20, 20000), jmax(20.f, f[i] / 4), hz); num(id("max"), n + "Limite alto", logRange(20, 20000), jmin(20000.f, f[i] * 6), hz);
-        num(id("width"), n + "Larghezza", logRange(1 / 6.f, 3), 1.4f, oct); num(id("wmin"), n + "Larghezza minima", logRange(1 / 6.f, 3), 0.5f, oct); num(id("wmax"), n + "Larghezza massima", logRange(1 / 6.f, 3), 2.4f, oct);
-        num(id("voltage"), n + "Voltage", unit, 0.6f, pct); num(id("gain"), n + "Gain", { 0, 48 }, 28, dB); num(id("crumble"), n + "Decomposizione", unit, 0.45f, pct); num(id("feed"), n + "Presa", unit, 0.3f, pct); num(id("blend"), n + "Blend", unit, 0.8f, pct); num(id("contain"), n + "Contieni", unit, 0, pct);
-        flag(id("link"), n + "Link", true, "Link", "Separati");
+        num(id("freq"), n + "Frequenza", logRange(20, 20000), f[i], hz); num(id("travel"), n + "Quanto si sposta", { 0, 4 }, 1.5f, [oct](float v) { return String(CharPointer_UTF8("± ")) + oct(v); });
+        num(id("width"), n + "Larghezza", logRange(1 / 6.f, 3), 1.4f, oct); num(id("wvar"), n + "Quanto varia la larghezza", { 0, 2 }, 0.9f, [](float v) { return String(roundToInt(v * 50)) + " %"; });
+        num(id("voltage"), n + "Voltage", unit, 0.6f, pct); num(id("gain"), n + "Gain", { 0, 48 }, 28, dB); num(id("crumble"), n + "Sbriciola", unit, 0.45f, pct); num(id("feed"), n + "Presa", unit, 0.3f, pct); num(id("blend"), n + String(CharPointer_UTF8("Quantità")), unit, 0.8f, pct); num(id("contain"), n + "Contieni", unit, 0, pct);
         for (int k = 0; k < 2; ++k) { const String a = k ? "size" : "pos", b = n + (k ? "Larghezza " : "Posizione ");
-            flag(id((a + "Rnd").toRawUTF8()), b + "modo", false, "Casuale", "A tempo"); flag(id((a + "Smooth").toRawUTF8()), b + "passaggio", true, "Fluido", "Netto");
+            flag(id((a + "Hold").toRawUTF8()), b + "ferma", false, "Fermo", "In movimento"); flag(id((a + "Rnd").toRawUTF8()), b + "modo", false, "Random", "Pattern"); flag(id((a + "Smooth").toRawUTF8()), b + "passaggio", true, "Fluido", "Scatti");
             out.add(std::make_unique<AudioParameterChoice>(ParameterID { id((a + "Rate").toRawUTF8()), 1 }, b + String(CharPointer_UTF8("velocità")), rates, 8)); num(id((a + "Irr").toRawUTF8()), b + String(CharPointer_UTF8("irregolarità")), unit, 0, pct); }
     }
     flag("subOn", "Sub pulito", true, "Acceso", "Spento"); num("subFreq", "Frequenza sub", logRange(40, 200), 100, hz);
