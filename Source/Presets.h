@@ -50,6 +50,16 @@ inline void apply(BriciolaProcessor& p, const Sound& s) {
         w("freq", t.freq); w("min", t.min); w("max", t.max); w("width", t.width); w("wmin", juce::jmax(1 / 6.f, t.width / 2.5f)); w("wmax", juce::jmin(3.f, t.width * 1.7f)); w("voltage", t.volt); w("gain", t.gain); w("crumble", t.crumble); w("feed", t.feed); w("blend", t.blend); }
     p.set("subOn", s.sub > 0); if (s.sub > 0) p.set("subFreq", s.sub); p.set("warmth", s.warmth);
     for (auto& m : moves()) if (juce::String(m.name) == s.move) apply(p, m); p.presetName = s.name; }
+// A fresh drawn movement for one point: always on the beat, so it can be edited by hand afterwards.
+inline void randomise(BriciolaProcessor& p, int i, juce::Random& r) {
+    auto s = [&](const char* id, float v) { p.set(ids::p(i, id), v); }; auto pick = [&](std::initializer_list<const char*> l) { return (float) rateIndex(l.begin()[r.nextInt((int) l.size())]); };
+    auto draw = [&] { const int cells[] { 2, 4, 4, 8, 8, 16 }; Pattern q; q.n = cells[r.nextInt(6)]; const int motif = q.n > 4 && r.nextBool() ? q.n / 2 : q.n; const int style = r.nextInt(3); float x = r.nextFloat() * 2 - 1;
+        for (int k = 0; k < q.n; ++k) { if (k < motif) x = style == 0 ? r.nextFloat() * 2 - 1 : style == 1 ? juce::jlimit(-1.f, 1.f, x + (r.nextFloat() - .5f) * 1.6f) : (k % 2 ? 1.f : -1.f) * (.3f + .7f * r.nextFloat()); q.v[(size_t) k] = k < motif || r.nextInt(4) == 0 ? (k < motif ? x : r.nextFloat() * 2 - 1) : q.v[(size_t) (k - motif)]; }
+        float lo = 1, hi = -1; for (int k = 0; k < q.n; ++k) { lo = juce::jmin(lo, q.v[(size_t) k]); hi = juce::jmax(hi, q.v[(size_t) k]); } // always travels
+        if (hi - lo < 1.2f) for (int k = 0; k < q.n; ++k) q.v[(size_t) k] = hi - lo < .01f ? (k % 2 ? .8f : -.8f) : juce::jmap(q.v[(size_t) k], lo, hi, -.8f, .8f);
+        return q; };
+    const bool smooth = r.nextBool(); s("posRnd", 0); s("posSmooth", smooth); s("posRate", smooth ? pick({ "1/8", "1/4", "1/4", "1/2", "1 battuta" }) : pick({ "1/16", "1/8", "1/8", "1/8.", "1/4" })); s("posIrr", 0);
+    const bool wide = r.nextBool(); s("sizeRnd", 0); s("sizeSmooth", wide); s("sizeRate", pick({ "1/16", "1/8", "1/4", "1/2" })); s("sizeIrr", 0); s("link", r.nextInt(3) == 0); p.setPattern(i, 0, draw()); p.setPattern(i, 1, draw()); }
 inline juce::File folder(bool movement) {
     auto base = juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory);
    #if JUCE_MAC

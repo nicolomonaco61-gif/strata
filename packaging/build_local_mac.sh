@@ -33,6 +33,6 @@ main() {
   D="$HOME/Library/Audio/Plug-Ins/VST3"; mkdir -p "$D"; rm -rf "$D/Briciola.vst3"
   cp -R build/Briciola_artefacts/Release/VST3/Briciola.vst3 "$D/"
   codesign --force --deep --sign - "$D/Briciola.vst3"
-  echo "Fatto: Briciola e installato. In FL Studio: Options, Manage plugins, Find installed plugins."
+  echo "Fatto: Briciola $(cat src/VERSION) e installato. In FL Studio: Options, Manage plugins, Find installed plugins."
 }
 main "$@"

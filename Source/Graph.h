@@ -11,7 +11,8 @@ public:
             noise[(size_t) (y * 256 + x)] = juce::jmap(v, juce::jmap(u, at(X, Y), at(X + 1, Y)), juce::jmap(u, at(X, Y + 1), at(X + 1, Y + 1))); }
         for (auto& g : grain) g = (int8_t) (r.nextInt(17) - 8); setTitle("Spettro e punti"); startTimerHz(30); }
     void advance() { timerCallback(); }
-    void resized() override { W = juce::jmax(8, getWidth()); H = juce::jmax(8, getHeight()); w4 = W / 4 + 2; h4 = H / 4 + 2; field.assign((size_t) (w4 * h4), 0.f); next = field; image = juce::Image(juce::Image::RGB, W, H, true); }
+    const juce::Image& picture() const { return image; }
+    void resized() override { W = juce::jmax(8, getWidth()); H = juce::jmax(8, getHeight()); w4 = W / 4 + 2; h4 = H / 4 + 2; field.assign((size_t) (w4 * h4), 0.f); next = field; image = juce::Image(juce::Image::ARGB, W, H, true); }
     void paint(juce::Graphics& g) override {
         g.drawImageAt(image, 0, 0); g.setFont(look::font(14));
         for (float f : { 50.f, 100.f, 200.f, 500.f, 1000.f, 2000.f, 5000.f, 10000.f }) { const float x = xOf(f); g.setColour(look::light.withAlpha(.35f)); g.fillRect(x, (float) H - 6, 1.f, 6.f); g.setColour(look::light.withAlpha(.75f)); g.drawText(f < 1000 ? juce::String((int) f) : juce::String((int) (f / 1000)) + "k", juce::Rectangle<float>(x - 20, (float) H - 24, 40, 16), juce::Justification::centred); }
@@ -67,7 +68,7 @@ private:
                 static const auto dots = [] { std::array<float, 36> s {}; for (int j = 0; j < 6; ++j) for (int k = 0; k < 6; ++k) s[(size_t) (j * 6 + k)] = .5f + .25f * (std::cos((float) (j + k) * 1.0471976f) + std::cos((float) (j - k) * 1.0471976f)); return s; }();
                 const float cover = juce::jlimit(0.f, 1.f, (c * 1.55f - .12f - dots[(size_t) ((y % 6) * 6 + x % 6)] * .8f) * 3 + .35f) * juce::jmin(1.f, c * 6), hot = juce::jlimit(0.f, 1.f, (c - .52f) * 2.6f); const int gr = grain[(size_t) ((x * 7 + y * 131 + go) & 4095)];
                 auto mix = [&](float dark, float glow, float sky, float white) { const float ground = dark + (glow - dark) * juce::jmin(1.f, c * .75f), dot = sky + (white - sky) * hot; return (juce::uint8) juce::jlimit(0, 255, (int) (ground + (dot - ground) * cover) + gr); };
-                reinterpret_cast<juce::PixelRGB*>(o)->setARGB(255, mix(30, 66, 116, 246), mix(30, 98, 170, 249), mix(34, 142, 240, 252)); } }
+                reinterpret_cast<juce::PixelARGB*>(o)->setARGB(255, mix(30, 66, 116, 246), mix(30, 98, 170, 249), mix(34, 142, 240, 252)); } }
         repaint(); }
     BriciolaProcessor& proc; juce::dsp::FFT fft; juce::dsp::WindowingFunction<float> window; std::array<float, 65536> noise {}; std::array<int8_t, 4096> grain {}; std::vector<float> field, next, level; juce::Image image; int W = 8, H = 8, w4 = 4, h4 = 4; float t = 0;
 };
