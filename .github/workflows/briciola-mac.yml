@@ -10,11 +10,11 @@ concurrency:
   cancel-in-progress: true
 jobs:
   mac:
-    # Both build the same universal installer; Apple-silicon runners are often queued for long.
+    # Each builds the same universal installer: Mac runners are often all busy, so any one is enough.
     strategy:
       fail-fast: false
       matrix:
-        runner: [ macos-15-intel, macos-latest ]
+        runner: [ macos-15-intel, macos-15, macos-14 ]
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
     steps:
@@ -48,7 +48,7 @@ jobs:
           git init -q
           git config user.name "briciola-ci"
           git config user.email "ci@briciola.local"
-          git checkout -q -b "briciola-build-${{ matrix.runner }}"
+          git checkout -q -b "briciola-build"
           git add -A
           git commit -q -m "Briciola build from ${GITHUB_SHA::7}"
-          git push -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" "briciola-build-${{ matrix.runner }}"
+          git push -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" "briciola-build"
