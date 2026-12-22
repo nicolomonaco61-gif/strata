@@ -37,7 +37,7 @@ else
 fi
 if [ ! -d strata/JUCE ]; then
   say "Scarico JUCE (serve solo la prima volta)"
-  git clone -q --depth 1 --branch 8.0.4 https://github.com/juce-framework/JUCE.git strata/JUCE
+  git -c advice.detachedHead=false clone -q --depth 1 --branch 8.0.4 https://github.com/juce-framework/JUCE.git strata/JUCE
 fi
 VERSION="$(cat strata/VERSION)"
 
