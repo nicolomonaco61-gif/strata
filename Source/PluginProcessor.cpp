@@ -1,5 +1,6 @@
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
+#include <map>
 
 using namespace juce;
 
@@ -309,12 +310,22 @@ bool StrataProcessor::saveUserPreset(const String& rawName)
     if (name.isEmpty()) return false;
     auto dir = userPresetFolder();
     if (! dir.createDirectory()) return false;
-    auto state = apvts.copyState();
-    std::unique_ptr<XmlElement> xml(state.createXml());
-    if (xml == nullptr) return false;
-    xml->setAttribute("strataPresetName", name);
+    // write every parameter's current value directly (no reliance on the value tree being up to date)
+    XmlElement xml(apvts.state.getType().toString());
+    xml.setAttribute("strataPresetName", name);
+    xml.setAttribute("strataVersion", JucePlugin_VersionString);
+    for (auto* prm : getParameters())
+        if (auto* rp = dynamic_cast<RangedAudioParameter*>(prm))
+        {
+            if (rp->getParameterID() == "delta") continue;
+            auto* e = xml.createNewChildElement("PARAM");
+            e->setAttribute("id", rp->getParameterID());
+            e->setAttribute("value", (double) rp->convertFrom0to1(rp->getValue()));
+        }
+    String locks; for (auto& l : dadiLocks) locks << (l.load() ? "1" : "0");
+    xml.setAttribute("dadiLocks", locks);
     const auto f = dir.getChildFile(name + ".strata");
-    if (! xml->writeTo(f)) return false;
+    if (! xml.writeTo(f)) return false;
     setPresetName(String::fromUTF8("MIO · ") + name);
     const auto list = userPresets();
     currentIndex = factoryCount() + jmax(0, list.indexOf(f));
@@ -324,14 +335,20 @@ bool StrataProcessor::loadUserPreset(const File& f)
 {
     auto xml = XmlDocument::parse(f);
     if (xml == nullptr || ! xml->hasTagName(apvts.state.getType())) return false;
-    // set every parameter explicitly (replaceState can miss values that were not flushed yet)
+    // everything the preset doesn't mention goes back to default, then the preset's values (quality, mix and output included)
+    std::map<String, float> values;
     for (auto* child : xml->getChildWithTagNameIterator("PARAM"))
-    {
-        const auto id = child->getStringAttribute("id");
-        if (id == ids::quality || id == ids::mix || id == ids::out || id == "delta") continue;
-        if (auto* prm = apvts.getParameter(id))
-            prm->setValueNotifyingHost(prm->convertTo0to1((float) child->getDoubleAttribute("value")));
-    }
+        values[child->getStringAttribute("id")] = (float) child->getDoubleAttribute("value");
+    for (auto* prm : getParameters())
+        if (auto* rp = dynamic_cast<RangedAudioParameter*>(prm))
+        {
+            const auto id = rp->getParameterID();
+            if (id == "delta") continue;
+            auto it = values.find(id);
+            rp->setValueNotifyingHost(it != values.end() ? rp->convertTo0to1(it->second) : rp->getDefaultValue());
+        }
+    const String locks = xml->getStringAttribute("dadiLocks");
+    for (int i = 0; i < 16; ++i) dadiLocks[(size_t) i] = locks.length() > i && locks[i] == '1';
     setPresetName(String::fromUTF8("MIO · ") + f.getFileNameWithoutExtension());
     const auto list = userPresets();
     currentIndex = factoryCount() + jmax(0, list.indexOf(f));
