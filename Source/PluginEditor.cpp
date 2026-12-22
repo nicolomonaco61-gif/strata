@@ -38,6 +38,202 @@ Image makeGrain(int w, int h)
 
 const Image& tileDots() { static Image i = makeDots(5, 5, 5.f, 1.25f, false); return i; }
 
+// ================================================================== procedural textures (moodboard)
+inline float hash2(int x, int y)
+{
+    uint32_t h = (uint32_t) x * 374761393u + (uint32_t) y * 668265263u;
+    h = (h ^ (h >> 13)) * 1274126177u;
+    return (float) ((h ^ (h >> 16)) & 0xffffff) / (float) 0xffffff;
+}
+inline float vnoise(float x, float y)
+{
+    const int xi = (int) std::floor(x), yi = (int) std::floor(y);
+    const float xf = x - xi, yf = y - yi;
+    const float u = xf * xf * (3 - 2 * xf), v = yf * yf * (3 - 2 * yf);
+    const float a = hash2(xi, yi), b = hash2(xi + 1, yi), c = hash2(xi, yi + 1), d = hash2(xi + 1, yi + 1);
+    return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
+}
+inline float fbm(float x, float y)
+{
+    float s = 0, a = 0.5f;
+    for (int i = 0; i < 4; ++i) { s += a * vnoise(x, y); x = x * 2.03f + 17.1f; y = y * 2.03f + 3.7f; a *= 0.5f; }
+    return s;
+}
+// domain-warped "liquid" field, 0..1
+inline float liquid(float x, float y)
+{
+    const float qx = fbm(x, y), qy = fbm(x + 5.2f, y + 1.3f);
+    const float rx = fbm(x + 3.5f * qx + 1.7f, y + 3.5f * qy + 9.2f);
+    const float ry = fbm(x + 3.5f * qx + 8.3f, y + 3.5f * qy + 2.8f);
+    return fbm(x + 3.0f * rx, y + 3.0f * ry);
+}
+inline float smooth01(float e0, float e1, float x) { const float t = jlimit(0.f, 1.f, (x - e0) / (e1 - e0)); return t * t * (3 - 2 * t); }
+
+inline void putPremul(Image::BitmapData& bd, int x, int y, float r, float g, float b, float a)
+{
+    a = jlimit(0.f, 1.f, a);
+    auto* px = (PixelARGB*) bd.getPixelPointer(x, y);
+    px->setARGB((uint8) (a * 255.f), (uint8) (jlimit(0.f, 1.f, r) * a * 255.f), (uint8) (jlimit(0.f, 1.f, g) * a * 255.f), (uint8) (jlimit(0.f, 1.f, b) * a * 255.f));
+}
+
+// full-window background: grain, blurred glow blobs, liquid halftone, contour blob
+const Image& backgroundImage()
+{
+    static Image img = []
+    {
+        const int W = 1200, H = 800;
+        Image im(Image::ARGB, W, H, true);
+        // low-res liquid field for contours
+        const int lw = 300, lh = 200;
+        std::vector<float> field((size_t) (lw * lh));
+        for (int y = 0; y < lh; ++y)
+            for (int x = 0; x < lw; ++x)
+                field[(size_t) (y * lw + x)] = liquid(x / 70.f, y / 70.f);
+        auto fieldAt = [&](float px, float py)
+        {
+            const float fx = jlimit(0.f, (float) lw - 1.001f, px / 4.f), fy = jlimit(0.f, (float) lh - 1.001f, py / 4.f);
+            const int x0 = (int) fx, y0 = (int) fy; const float tx = fx - x0, ty = fy - y0;
+            const float a = field[(size_t) (y0 * lw + x0)], b = field[(size_t) (y0 * lw + x0 + 1)];
+            const float c = field[(size_t) ((y0 + 1) * lw + x0)], d = field[(size_t) ((y0 + 1) * lw + x0 + 1)];
+            return (a + (b - a) * tx) * (1 - ty) + (c + (d - c) * tx) * ty;
+        };
+        Random rnd(11);
+        Image::BitmapData bd(im, Image::BitmapData::writeOnly);
+        for (int y = 0; y < H; ++y)
+            for (int x = 0; x < W; ++x)
+            {
+                float r = 0.039f, g = 0.039f, b = 0.039f;
+                // violet grainy glow (top right) and maroon glow (bottom left)
+                const float dv = std::hypot((x - 1020.f) / 520.f, (y - 120.f) / 340.f);
+                const float gv = std::exp(-dv * dv * 2.2f) * (0.85f + 0.3f * rnd.nextFloat());
+                r += gv * 0.20f; g += gv * 0.16f; b += gv * 0.62f;
+                const float dm = std::hypot((x - 120.f) / 520.f, (y - 760.f) / 300.f);
+                const float gm = std::exp(-dm * dm * 2.4f) * (0.85f + 0.3f * rnd.nextFloat());
+                r += gm * 0.36f; g += gm * 0.05f; b += gm * 0.05f;
+                // contour lines of the liquid field (topographic blob)
+                const float f = fieldAt((float) x, (float) y);
+                const float band = std::abs(std::fmod(f * 26.f, 1.f) - 0.5f);
+                const float mask = smooth01(0.42f, 0.62f, f);
+                const float line = (1.f - smooth01(0.0f, 0.07f, 0.5f - band)) * 0.f + smooth01(0.44f, 0.5f, band);
+                r += line * mask * 0.26f; g += line * mask * 0.25f; b += line * mask * 0.23f;
+                // film grain
+                const float n = (rnd.nextFloat() - 0.5f) * 0.05f;
+                putPremul(bd, x, y, r + n, g + n, b + n, 1.f);
+            }
+        return im;
+    }();
+    return img;
+}
+
+// shared fine grain overlay (transparent)
+const Image& grainTile()
+{
+    static Image img = []
+    {
+        Image im(Image::ARGB, 256, 256, true);
+        Image::BitmapData bd(im, Image::BitmapData::writeOnly);
+        Random r(3);
+        for (int y = 0; y < 256; ++y)
+            for (int x = 0; x < 256; ++x)
+            {
+                const float v = r.nextFloat();
+                putPremul(bd, x, y, v > 0.5f ? 0.93f : 0.f, v > 0.5f ? 0.9f : 0.f, v > 0.5f ? 0.84f : 0.f, std::abs(v - 0.5f) * 0.14f);
+            }
+        return im;
+    }();
+    return img;
+}
+
+void drawGrain(Graphics& g, Rectangle<int> r, float opacity = 1.f)
+{
+    Graphics::ScopedSaveState s(g);
+    g.reduceClipRegion(r);
+    g.setOpacity(opacity);
+    for (int y = r.getY(); y < r.getBottom(); y += 256)
+        for (int x = r.getX(); x < r.getRight(); x += 256)
+            g.drawImageAt(grainTile(), x, y);
+}
+
+// "photocopied" text: blur + noisy threshold + chromatic offset
+Image distressedText(const String& text, const Font& font, int w, int h, float shift)
+{
+    const int S = 2;
+    Image mask(Image::SingleChannel, w * S, h * S, true);
+    {
+        Graphics g(mask);
+        g.setColour(Colours::white);
+        g.setFont(font.withHeight(font.getHeight() * S));
+        g.drawText(text, 0, 0, w * S, h * S, Justification::centredLeft, false);
+    }
+    // box blur (2 passes)
+    std::vector<float> a((size_t) (w * S * h * S)), t(a.size());
+    { Image::BitmapData bd(mask, Image::BitmapData::readOnly);
+      for (int y = 0; y < h * S; ++y) for (int x = 0; x < w * S; ++x) a[(size_t) (y * w * S + x)] = *bd.getPixelPointer(x, y) / 255.f; }
+    const int W = w * S, H = h * S, rad = 2;
+    for (int pass = 0; pass < 2; ++pass)
+    {
+        for (int y = 0; y < H; ++y) for (int x = 0; x < W; ++x)
+        { float s = 0; int c = 0; for (int k = -rad; k <= rad; ++k) { const int xx = x + k; if (xx >= 0 && xx < W) { s += a[(size_t) (y * W + xx)]; ++c; } } t[(size_t) (y * W + x)] = s / c; }
+        for (int y = 0; y < H; ++y) for (int x = 0; x < W; ++x)
+        { float s = 0; int c = 0; for (int k = -rad; k <= rad; ++k) { const int yy = y + k; if (yy >= 0 && yy < H) { s += t[(size_t) (yy * W + x)]; ++c; } } a[(size_t) (y * W + x)] = s / c; }
+    }
+    auto sample = [&](int x, int y) { return (x < 0 || x >= W || y < 0 || y >= H) ? 0.f : a[(size_t) (y * W + x)]; };
+    Image out(Image::ARGB, W, H, true);
+    Image::BitmapData bd(out, Image::BitmapData::writeOnly);
+    const int sh = (int) (shift * S);
+    for (int y = 0; y < H; ++y)
+        for (int x = 0; x < W; ++x)
+        {
+            const float n = (hash2(x / 2, y / 2) - 0.5f) * 0.32f + (vnoise(x / 9.f, y / 9.f) - 0.5f) * 0.25f;
+            auto th = [&](float v) { return smooth01(0.40f + n, 0.56f + n, v); };
+            const float rC = th(sample(x + sh, y)), gC = th(sample(x, y)), bC = th(sample(x - sh, y));
+            const float al = std::max({ rC, gC, bC });
+            if (al <= 0.001f) continue;
+            putPremul(bd, x, y, std::max(gC * 0.93f, rC), gC * 0.90f, std::max(gC * 0.84f, bC), al);
+        }
+    return out;
+}
+
+const Image& logoImage()
+{
+    static Image img = distressedText("STRATA", ui::display(44.f), 170, 52, 2.2f);
+    return img;
+}
+
+// translucent panel with grain + optional prism edge
+void drawPanel(Graphics& g, Rectangle<float> r, bool active, bool prism)
+{
+    g.setColour(Colour(0xff060606).withAlpha(active ? 0.86f : 0.72f));
+    g.fillRect(r);
+    drawGrain(g, r.toNearestInt(), 0.8f);
+    g.setColour(ui::ink.withAlpha(active ? 0.30f : 0.10f));
+    g.drawRect(r, 1.f);
+    if (prism)
+    {
+        ColourGradient gr(ui::red, r.getX(), 0, ui::blue, r.getRight(), 0, false);
+        gr.addColour(0.35, ui::amber); gr.addColour(0.65, ui::teal);
+        g.setGradientFill(gr);
+        g.fillRect(r.getX(), r.getY(), r.getWidth(), 2.f);
+        g.setOpacity(0.25f);
+        g.fillRect(r.getX(), r.getY() + 2.f, r.getWidth(), 6.f);
+        g.setOpacity(1.f);
+    }
+}
+
+// halftone dot whose size follows a tone 0..1
+void halftoneRect(Graphics& g, Rectangle<float> r, float spacing, std::function<float(float /*fx*/, float /*fy*/)> tone, Colour c)
+{
+    g.setColour(c);
+    for (float y = r.getY() + spacing * 0.5f; y < r.getBottom(); y += spacing)
+        for (float x = r.getX() + spacing * 0.5f; x < r.getRight(); x += spacing)
+        {
+            const float tn = jlimit(0.f, 1.f, tone((x - r.getX()) / r.getWidth(), (y - r.getY()) / r.getHeight()));
+            const float rad = spacing * 0.5f * std::sqrt(tn) * 1.08f;
+            if (rad > 0.25f) g.fillEllipse(x - rad, y - rad, rad * 2, rad * 2);
+        }
+}
+
+
 String hzLabel(float f)
 {
     if (f < 1000.f) return String((int) std::round(f));
@@ -81,11 +277,23 @@ void StrataLNF::drawButtonBackground(Graphics& g, Button& b, const Colour&, bool
     auto r = b.getLocalBounds().toFloat().reduced(0.5f);
     const bool on = b.getToggleState();
     const bool solid = (bool) b.getProperties().getWithDefault("solid", false);
-    if (on || solid) { g.setColour(ui::ink); g.fillRect(r); }
+    if (on || solid)
+    {
+        g.setColour(ui::ink); g.fillRect(r);
+        // toner speckle on the cream
+        Graphics::ScopedSaveState s(g);
+        g.reduceClipRegion(r.toNearestInt());
+        g.setColour(ui::ground.withAlpha(0.18f));
+        for (int i = 0; i < (int) (r.getWidth() * r.getHeight() / 40.f); ++i)
+        {
+            const float x = r.getX() + hash2(i, (int) r.getX()) * r.getWidth(), y = r.getY() + hash2((int) r.getY(), i) * r.getHeight();
+            g.fillRect(x, y, 1.f, 1.f);
+        }
+    }
     else
     {
-        g.setColour(over ? ui::selBg : ui::ground); g.fillRect(r);
-        g.setColour(down ? ui::ink : ui::line2); g.drawRect(r, 1.f);
+        g.setColour(Colour(0xff050505).withAlpha(over ? 0.85f : 0.55f)); g.fillRect(r);
+        g.setColour(ui::ink.withAlpha(down ? 0.8f : (over ? 0.38f : 0.16f))); g.drawRect(r, 1.f);
     }
     const auto icon = b.getProperties().getWithDefault("icon", "").toString();
     const Colour ic = (on || solid) ? ui::ground : (over ? ui::ink : ui::muted);
@@ -107,14 +315,34 @@ void StrataLNF::drawButtonText(Graphics& g, TextButton& b, bool over, bool)
 
 void StrataLNF::drawRotarySlider(Graphics& g, int x, int y, int w, int h, float pos, float, float, Slider&)
 {
-    auto r = Rectangle<float>((float) x, (float) y, (float) w, (float) h).reduced(4.f);
+    auto r = Rectangle<float>((float) x, (float) y, (float) w, (float) h).reduced(3.f);
     const float rad = jmin(r.getWidth(), r.getHeight()) * 0.5f - 2.f;
     const auto c = r.getCentre();
-    const float a0 = MathConstants<float>::pi * 1.25f, span = MathConstants<float>::pi * 1.5f;
-    Path track; track.addCentredArc(c.x, c.y, rad, rad, 0, -a0 + MathConstants<float>::pi, -a0 + MathConstants<float>::pi + span, true);
-    g.setColour(ui::line); g.strokePath(track, PathStrokeType(4.f));
-    Path val; val.addCentredArc(c.x, c.y, rad, rad, 0, -a0 + MathConstants<float>::pi, -a0 + MathConstants<float>::pi + span * pos, true);
-    g.setColour(ui::ink); g.strokePath(val, PathStrokeType(4.f));
+    const int n = 22;
+    const float a0 = MathConstants<float>::pi * 0.75f, span = MathConstants<float>::pi * 1.5f;
+    // dark core with a soft halftone shading (moodboard sphere)
+    g.setColour(Colour(0xff050505)); g.fillEllipse(c.x - rad + 4, c.y - rad + 4, (rad - 4) * 2, (rad - 4) * 2);
+    halftoneRect(g, Rectangle<float>(c.x - rad + 5, c.y - rad + 5, (rad - 5) * 2, (rad - 5) * 2), 3.2f,
+                 [](float fx, float fy) { const float d = std::hypot(fx - 0.32f, fy - 0.3f); return jmax(0.f, 0.55f - d) * 0.9f; },
+                 ui::ink.withAlpha(0.55f));
+    const int lit = (int) std::round(pos * (n - 1));
+    for (int i = 0; i < n; ++i)
+    {
+        const float ang = a0 + span * i / (n - 1);
+        const float px = c.x + std::cos(ang) * rad, py = c.y + std::sin(ang) * rad;
+        const bool on = i <= lit;
+        const float d = on ? (i == lit ? 4.6f : 2.8f) : 1.6f;
+        Colour col = on ? ui::ink : ui::line2;
+        if (i == lit)
+        {
+            const float t = pos;
+            col = t < 0.35f ? ui::red.interpolatedWith(ui::amber, t / 0.35f)
+                : t < 0.65f ? ui::amber.interpolatedWith(ui::teal, (t - 0.35f) / 0.3f)
+                            : ui::teal.interpolatedWith(ui::blue, (t - 0.65f) / 0.35f);
+        }
+        g.setColour(col);
+        g.fillEllipse(px - d * 0.5f, py - d * 0.5f, d, d);
+    }
 }
 
 void StrataLNF::drawLinearSlider(Graphics& g, int x, int y, int w, int h, float pos, float, float,
@@ -122,15 +350,20 @@ void StrataLNF::drawLinearSlider(Graphics& g, int x, int y, int w, int h, float 
 {
     auto box = Rectangle<float>((float) x, (float) y, (float) w, (float) h);
     auto inner = box.withSizeKeepingCentre(44.f, box.getHeight());
-    g.setColour(ui::deep); g.fillRect(inner);
-    g.setColour(ui::line2); g.drawRect(inner, 1.f);
+    g.setColour(Colour(0xff040404).withAlpha(0.8f)); g.fillRect(inner);
+    g.setColour(ui::ink.withAlpha(0.14f)); g.drawRect(inner, 1.f);
     auto fill = inner.reduced(3.f).withTop(pos);
-    if (fill.getHeight() > 0)
+    if (fill.getHeight() > 2)
     {
-        g.setFillType(FillType(tileDots(), AffineTransform()));
-        g.fillRect(fill.toNearestInt());
+        const float H = fill.getHeight();
+        halftoneRect(g, fill, 5.f, [H](float fx, float fy) {
+            const float top = 1.f - fy;                                   // bigger dots near the cap
+            const float wob = 0.12f * std::sin(fx * 9.f + fy * H * 0.06f);
+            return 0.18f + 0.82f * std::pow(top, 1.8f) + wob; }, ui::ink);
     }
-    g.setColour(ui::ink);
+    ColourGradient gr(ui::red, inner.getX() - 6, 0, ui::blue, inner.getRight() + 6, 0, false);
+    gr.addColour(0.35, ui::amber); gr.addColour(0.65, ui::teal);
+    g.setGradientFill(gr);
     g.fillRect(inner.getX() - 6.f, pos - 3.f, inner.getWidth() + 12.f, 6.f);
 }
 
@@ -156,68 +389,106 @@ void SpectrumView::tick()
         const float v = proc.spectrum[(size_t) i].load();
         smooth[(size_t) i] = v > smooth[(size_t) i] ? v : smooth[(size_t) i] - 1.2f;
     }
+    phase += 0.06f;
     repaint();
 }
 
 void SpectrumView::paint(Graphics& g)
 {
     auto b = getLocalBounds().toFloat();
-    g.setColour(ui::deep); g.fillRect(b);
-    g.setColour(ui::line); g.drawRect(b, 1.f);
+    g.setColour(Colour(0xff040404).withAlpha(0.62f)); g.fillRect(b);
+    g.setColour(ui::ink.withAlpha(0.10f)); g.drawRect(b, 1.f);
     plot = b.reduced(1.f).withTrimmedBottom(28.f);
 
     float xs[4]; for (int i = 0; i < 4; ++i) xs[i] = proc.apvts.getRawParameterValue(ids::xover(i))->load();
     std::sort(xs, xs + 4);
     float edges[6] = { plot.getX(), freqToX(xs[0]), freqToX(xs[1]), freqToX(xs[2]), freqToX(xs[3]), plot.getRight() };
 
-    // selected band
-    g.setColour(ui::ink.withAlpha(0.07f));
-    g.fillRect(Rectangle<float>(edges[selected], plot.getY(), edges[selected + 1] - edges[selected], plot.getHeight()));
+    // selected band: violet haze
+    {
+        auto sel = Rectangle<float>(edges[selected], plot.getY(), edges[selected + 1] - edges[selected], plot.getHeight());
+        ColourGradient haze(Colour(0xff5B4BFF).withAlpha(0.22f), sel.getCentreX(), sel.getY(), Colour(0xff5B4BFF).withAlpha(0.0f), sel.getCentreX(), sel.getBottom(), false);
+        g.setGradientFill(haze); g.fillRect(sel);
+    }
 
-    // spectrum shape
-    Path area, curve;
+    // ---- per-pixel liquid halftone with chromatic aberration
+    const int W = (int) plot.getWidth(), H = (int) plot.getHeight();
+    if (specImg.getWidth() != W || specImg.getHeight() != H) specImg = Image(Image::ARGB, W, H, true);
     const int n = StrataProcessor::kSpecBins;
-    auto yFor = [&](float db) { return plot.getBottom() - plot.getHeight() * 0.92f * jlimit(0.f, 1.f, (db + 96.f) / 96.f); };
-    area.startNewSubPath(plot.getX(), plot.getBottom());
-    for (int i = 0; i < n; ++i)
+    std::vector<float> top((size_t) W + 8);
+    float minTop = (float) H;
+    for (int x = 0; x < W + 8; ++x)
     {
-        const float x = plot.getX() + plot.getWidth() * (i + 0.5f) / n;
-        float db = smooth[(size_t) i];
-        if (i > 0 && i < n - 1) db = (smooth[(size_t) i - 1] + 2 * db + smooth[(size_t) i + 1]) * 0.25f;
-        const float y = yFor(db);
-        area.lineTo(x, y);
-        if (i == 0) curve.startNewSubPath(x, y - 10.f); else curve.lineTo(x, y - 10.f);
+        const float fi = jlimit(0.f, (float) n - 1.001f, ((float) (x - 4) / (float) W) * n - 0.5f);
+        const int i0 = (int) fi; const float t = fi - i0;
+        const float db = smooth[(size_t) i0] * (1 - t) + smooth[(size_t) i0 + 1] * t;
+        const float lvl = jlimit(0.f, 1.f, (db + 96.f) / 96.f);
+        top[(size_t) x] = (float) H - (float) H * 0.92f * lvl;
+        minTop = std::min(minTop, top[(size_t) x]);
     }
-    area.lineTo(plot.getRight(), plot.getBottom()); area.closeSubPath();
+    const float sp = 6.f, ph = phase;
+    auto toneAt = [&](float cx, float cy)
+    {
+        const int xi = jlimit(0, W + 7, (int) cx + 4);
+        const float tp = top[(size_t) xi];
+        if (cy < tp) return 0.f;
+        const float depth = (cy - tp) / (float) H;
+        float t = std::pow(jmax(0.f, 1.f - depth * 2.1f), 1.9f) * 0.92f;
+        t *= 0.70f + 0.30f * std::sin(ph + cy * 0.045f + cx * 0.011f + std::sin(cx * 0.004f + ph * 0.5f) * 2.f);
+        return t;
+    };
+    auto coverage = [&](float px, float py)
+    {
+        const float cx = std::floor(px / sp) * sp + sp * 0.5f, cy = std::floor(py / sp) * sp + sp * 0.5f;
+        const float rad = sp * 0.5f * std::sqrt(toneAt(cx, cy)) * 0.98f;
+        if (rad < 0.3f) return 0.f;
+        const float d = std::hypot(px - cx, py - cy);
+        return jlimit(0.f, 1.f, rad - d + 0.5f);
+    };
+    {
+        Image::BitmapData bd(specImg, Image::BitmapData::writeOnly);
+        const int y0 = jmax(0, (int) minTop - 8);
+        for (int y = 0; y < H; ++y)
+            for (int x = 0; x < W; ++x)
+            {
+                auto* px = (PixelARGB*) bd.getPixelPointer(x, y);
+                if (y < y0) { px->setARGB(0, 0, 0, 0); continue; }
+                const float rC = coverage((float) x + 1.f, (float) y), gC = coverage((float) x, (float) y), bC = coverage((float) x - 1.f, (float) y);
+                const float R = jmax(gC * 0.93f, rC * 0.95f), G = gC * 0.90f + jmin(rC, bC) * 0.05f, B = jmax(gC * 0.84f, bC * 0.9f);
+                const float A = jmax(rC, jmax(gC, bC));
+                px->setARGB((uint8) (A * 255), (uint8) (jmin(R, A) * 255), (uint8) (jmin(G, A) * 255), (uint8) (jmin(B, A) * 255));
+            }
+    }
+    g.setOpacity(1.f);
+    g.drawImageAt(specImg, (int) plot.getX(), (int) plot.getY());
 
-    static Image dots, grain;
-    if (dots.getWidth() != (int) plot.getWidth() || dots.getHeight() != (int) plot.getHeight())
+    // prism contour with glow
+    Path curve;
+    for (int x = 0; x < W; x += 3)
     {
-        dots = makeDots((int) plot.getWidth(), (int) plot.getHeight(), 6.f, 1.7f, true);
-        grain = makeGrain((int) plot.getWidth(), (int) plot.getHeight());
-    }
-    {
-        Graphics::ScopedSaveState s(g);
-        g.reduceClipRegion(area);
-        g.setOpacity(1.f);
-        g.drawImageAt(dots, (int) plot.getX(), (int) plot.getY());
+        const float yy = plot.getY() + top[(size_t) x + 4] - 10.f;
+        if (x == 0) curve.startNewSubPath(plot.getX() + x, yy); else curve.lineTo(plot.getX() + x, yy);
     }
     ColourGradient grad(ui::red, plot.getX(), 0, ui::blue, plot.getRight(), 0, false);
     grad.addColour(0.35, ui::amber); grad.addColour(0.65, ui::teal);
     g.setGradientFill(grad);
-    g.strokePath(curve.createPathWithRoundedCorners(6.f), PathStrokeType(2.f));
-    g.setOpacity(1.f);
-    g.drawImageAt(grain, (int) plot.getX(), (int) plot.getY());
+    g.setOpacity(0.18f); g.strokePath(curve, PathStrokeType(9.f, PathStrokeType::curved, PathStrokeType::rounded));
+    g.setOpacity(0.35f); g.strokePath(curve, PathStrokeType(4.f, PathStrokeType::curved, PathStrokeType::rounded));
+    g.setOpacity(1.0f);  g.strokePath(curve, PathStrokeType(1.6f, PathStrokeType::curved, PathStrokeType::rounded));
+    drawGrain(g, plot.toNearestInt(), 1.f);
 
     // dividers
     for (int i = 1; i <= 4; ++i)
     {
         const float x = edges[i];
-        g.setColour(ui::ink.withAlpha(0.6f));
+        g.setColour(ui::ink.withAlpha(0.45f));
         const float dash[] = { 2.f, 4.f };
         g.drawDashedLine(Line<float>(x, plot.getY(), x, plot.getBottom()), dash, 2, 1.f);
+        auto hnd = Rectangle<float>(x - 6.f, plot.getCentreY() - 18.f, 12.f, 36.f);
         g.setColour(dragging == i - 1 ? ui::amber : ui::ink);
-        g.fillRect(x - 6.f, plot.getCentreY() - 18.f, 12.f, 36.f);
+        g.fillRect(hnd);
+        g.setColour(ui::ground.withAlpha(0.6f));
+        for (int k = 0; k < 3; ++k) g.fillRect(hnd.getX() + 3.f, hnd.getCentreY() - 5.f + k * 5.f, 6.f, 1.f);
     }
 
     // labels
@@ -387,8 +658,7 @@ void BandPanel::resized()
 void BandPanel::paint(Graphics& g)
 {
     auto b = getLocalBounds().toFloat();
-    g.setColour(selected ? ui::selBg : ui::ground); g.fillRect(b);
-    g.setColour(selected ? ui::ink : ui::line); g.drawRect(b, 1.f);
+    drawPanel(g, b, selected, selected);
 
     float xs[4]; for (int i = 0; i < 4; ++i) xs[i] = proc.apvts.getRawParameterValue(ids::xover(i))->load();
     std::sort(xs, xs + 4);
@@ -411,7 +681,6 @@ void BandPanel::paint(Graphics& g)
     const double bpm = proc.hostBpm.load(), bar = 4.0, t0 = 64.0;
     const int steps = 16;
     const float gap = 3.f, bw = ((float) mapArea.getWidth() - gap * (steps - 1)) / steps;
-    g.setFillType(FillType(tileDots(), AffineTransform()));
     double srcs[16], mn = 1e9, mx = -1e9;
     for (int i = 0; i < steps; ++i)
     {
@@ -424,10 +693,11 @@ void BandPanel::paint(Graphics& g)
     {
         const float rel = (float) jlimit(0.06, 1.0, 0.1 + 0.9 * (srcs[i] - mn) / (mx - mn));
         const float h = rel * (float) mapArea.getHeight();
-        g.fillRect(Rectangle<float>((float) mapArea.getX() + i * (bw + gap), (float) mapArea.getBottom() - h, bw, h).toNearestInt());
+        auto col = Rectangle<float>((float) mapArea.getX() + i * (bw + gap), (float) mapArea.getBottom() - h, bw, h);
+        halftoneRect(g, col, 4.f, [](float, float fy) { return 0.25f + 0.75f * std::pow(1.f - fy, 1.4f); }, ui::ink);
     }
-    g.setColour(ui::line2);
-    g.fillRect((float) mapArea.getX(), (float) mapArea.getBottom(), (float) mapArea.getWidth(), 1.f);
+    g.setColour(ui::ink.withAlpha(0.2f));
+    g.fillRect((float) mapArea.getX(), (float) mapArea.getBottom() + 2.f, (float) mapArea.getWidth(), 1.f);
 
     g.setColour(ui::ink); g.setFont(ui::monoSemi(20.f));
     g.drawText(valueText(), valueArea.withTrimmedBottom(16), Justification::bottomLeft, true);
@@ -696,7 +966,7 @@ void MatterPage::tick()
 void MatterPage::paint(Graphics& g)
 {
     // ---------------- layers
-    g.setColour(ui::line); g.drawRect(layerBox.toFloat(), 1.f);
+    drawPanel(g, layerBox.toFloat(), false, false);
     auto r = layerBox.reduced(16);
     g.setColour(ui::ink); g.setFont(ui::display(30.f));
     g.drawText("STRATI", r.removeFromTop(34), Justification::topLeft);
@@ -726,8 +996,7 @@ void MatterPage::paint(Graphics& g)
     for (auto& t : tiles)
     {
         const bool on = v(t.onId) > 0.5f;
-        g.setColour(on ? ui::selBg : ui::ground); g.fillRect(t.r);
-        g.setColour(on ? ui::ink : ui::line); g.drawRect(t.r.toFloat(), 1.f);
+        drawPanel(g, t.r.toFloat(), on, on);
         auto head = t.r.reduced(14).removeFromTop(28);
         g.setColour(on ? ui::ink : ui::ink.withAlpha(0.55f)); g.setFont(ui::display(26.f));
         g.drawText(t.name, head, Justification::centredLeft);
@@ -937,21 +1206,20 @@ void StrataEditor::timerCallback()
 void StrataEditor::Content::paint(Graphics& g)
 {
     auto& p = ed.proc;
-    g.fillAll(ui::ground);
-    g.setColour(ui::line);
+    g.setOpacity(1.f);
+    g.drawImageAt(backgroundImage(), 0, 0);
+    g.setColour(ui::ink.withAlpha(0.08f));
     g.fillRect(0, 63, 1200, 1);
     g.fillRect(0, 744, 1200, 1);
 
-    // logo with chromatic offset
-    auto logo = Rectangle<int>(24, 10, 150, 44);
-    g.setFont(ui::display(40.f));
-    g.setColour(ui::red);  g.drawText("STRATA", logo.translated(-2, 0), Justification::centredLeft);
-    g.setColour(ui::blue); g.drawText("STRATA", logo.translated(2, 0), Justification::centredLeft);
-    g.setColour(ui::ink);  g.drawText("STRATA", logo, Justification::centredLeft);
+    // photocopied logo
+    g.setOpacity(1.f);
+    g.drawImage(logoImage(), Rectangle<float>(18.f, 6.f, 170.f, 52.f));
 
     // preset box
     auto pr = Rectangle<int>(468, 10, 264, 44);
-    g.setColour(ui::line2); g.drawRect(pr, 1);
+    g.setColour(Colour(0xff050505).withAlpha(0.55f)); g.fillRect(pr);
+    g.setColour(ui::ink.withAlpha(0.16f)); g.drawRect(pr, 1);
     g.setColour(ui::ink); g.setFont(ui::mono(13.f));
     g.drawText(p.getProgramName(p.getCurrentProgram()), pr, Justification::centred);
 

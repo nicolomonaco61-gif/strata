@@ -56,6 +56,8 @@ private:
     std::array<float, StrataProcessor::kSpecBins> smooth {};
     int dragging = -1;
     juce::Rectangle<float> plot;
+    juce::Image specImg;
+    float phase = 0.f;
 };
 
 // ------------------------------------------------------------------ band panel
