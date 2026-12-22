@@ -1,0 +1,430 @@
+[  2%] Generating juce_binarydata_StrataData/JuceLibraryCode/BinaryData1.cpp, juce_binarydata_StrataData/JuceLibraryCode/BinaryData2.cpp, juce_binarydata_StrataData/JuceLibraryCode/BinaryData3.cpp, juce_binarydata_StrataData/JuceLibraryCode/BinaryData4.cpp, juce_binarydata_StrataData/JuceLibraryCode/BinaryData.h
+[  4%] Building CXX object CMakeFiles/juce_vst3_helper.dir/JUCE/modules/juce_audio_plugin_client/VST3/juce_VST3ManifestHelper.mm.o
+[  7%] Building CXX object CMakeFiles/StrataData.dir/juce_binarydata_StrataData/JuceLibraryCode/BinaryData1.cpp.o
+[ 12%] Building CXX object CMakeFiles/StrataData.dir/juce_binarydata_StrataData/JuceLibraryCode/BinaryData3.cpp.o
+[ 12%] Building CXX object CMakeFiles/StrataData.dir/juce_binarydata_StrataData/JuceLibraryCode/BinaryData2.cpp.o
+[ 14%] Building CXX object CMakeFiles/StrataData.dir/juce_binarydata_StrataData/JuceLibraryCode/BinaryData4.cpp.o
+[ 17%] Linking CXX static library libStrataData.a
+[ 17%] Built target StrataData
+[ 21%] Building CXX object CMakeFiles/STRATA.dir/Source/PluginProcessor.cpp.o
+[ 21%] Building CXX object CMakeFiles/STRATA.dir/JUCE/modules/juce_audio_processors/juce_audio_processors_ara.cpp.o
+[ 24%] Building CXX object CMakeFiles/STRATA.dir/Source/PluginEditor.cpp.o
+[ 26%] Building CXX object CMakeFiles/STRATA.dir/JUCE/modules/juce_audio_processors/juce_audio_processors_lv2_libs.cpp.o
+[ 29%] Building CXX object CMakeFiles/STRATA.dir/JUCE/modules/juce_audio_processors/juce_audio_processors.mm.o
+In file included from /Users/runner/work/strata/strata/Source/PluginProcessor.cpp:1:
+In file included from /Users/runner/work/strata/strata/Source/PluginProcessor.h:3:
+In file included from /Users/runner/work/strata/strata/Source/Params.h:3:
+/Users/runner/work/strata/strata/Source/StrataEngine.h:101:20: warning: implicit conversion changes signedness: 'int' to 'size_type' (aka 'unsigned long') [-Wsign-conversion]
+  101 |         rev.resize(n);
+      |             ~~~~~~ ^
+/Users/runner/work/strata/strata/Source/StrataEngine.h:102:131: warning: implicit conversion changes signedness: 'int' to 'size_type' (aka 'unsigned long') [-Wsign-conversion]
+  102 |         for (int i = 0; i < n; ++i) { int r = 0; for (int b = 0; b < log2n; ++b) if (i & (1 << b)) r |= 1 << (log2n - 1 - b); rev[i] = r; }
+      |                                                                                                                               ~~~ ^
+/Users/runner/work/strata/strata/Source/StrataEngine.h:103:21: warning: implicit conversion changes signedness: 'int' to 'size_type' (aka 'unsigned long') [-Wsign-conversion]
+  103 |         tw.resize(n / 2);
+      |            ~~~~~~ ~~^~~
+/Users/runner/work/strata/strata/Source/StrataEngine.h:104:44: warning: implicit conversion changes signedness: 'int' to 'size_type' (aka 'unsigned long') [-Wsign-conversion]
+  104 |         for (int i = 0; i < n / 2; ++i) tw[i] = std::polar(1.0f, (float) (-2.0 * kPi * i / n));
+      |                                         ~~ ^
+/Users/runner/work/strata/strata/Source/StrataEngine.h:108:49: warning: implicit conversion changes signedness: 'int' to 'size_type' (aka 'unsigned long') [-Wsign-conversion]
+  108 |         for (int i = 0; i < N; ++i) if (i < rev[i]) std::swap(a[i], a[rev[i]]);
+      |                                             ~~~ ^
+/Users/runner/work/strata/strata/Source/StrataEngine.h:108:71: warning: implicit conversion changes signedness: 'const value_type' (aka 'const int') to 'size_type' (aka 'unsigned long') [-Wsign-conversion]
+  108 |         for (int i = 0; i < N; ++i) if (i < rev[i]) std::swap(a[i], a[rev[i]]);
+      |                                                                     ~ ^~~~~~
+/Users/runner/work/strata/strata/Source/StrataEngine.h:108:75: warning: implicit conversion changes signedness: 'int' to 'size_type' (aka 'unsigned long') [-Wsign-conversion]
+  108 |         for (int i = 0; i < N; ++i) if (i < rev[i]) std::swap(a[i], a[rev[i]]);
+      |                                                                       ~~~ ^
+/Users/runner/work/strata/strata/Source/StrataEngine.h:108:65: warning: implicit conversion changes signedness: 'int' to 'size_type' (aka 'unsigned long') [-Wsign-conversion]
+  108 |         for (int i = 0; i < N; ++i) if (i < rev[i]) std::swap(a[i], a[rev[i]]);
+      |                                                               ~ ^
+/Users/runner/work/strata/strata/Source/StrataEngine.h:115:35: warning: implicit conversion changes signedness: 'int' to 'size_type' (aka 'unsigned long') [-Wsign-conversion]
+  115 |                     auto w = tw[j * step]; if (inverse) w = std::conj(w);
+      |                              ~~ ~~^~~~~~
+/Users/runner/work/strata/strata/Source/StrataEngine.h:116:34: warning: implicit conversion changes signedness: 'int' to 'size_type' (aka 'unsigned long') [-Wsign-conversion]
+  116 |                     auto u = a[i + j], v = a[i + j + half] * w;
+      |                              ~ ~~^~~
+/Users/runner/work/strata/strata/Source/StrataEngine.h:116:52: warning: implicit conversion changes signedness: 'int' to 'size_type' (aka 'unsigned long') [-Wsign-conversion]
+  116 |                     auto u = a[i + j], v = a[i + j + half] * w;
+      |                                            ~ ~~~~~~^~~~~~
+/Users/runner/work/strata/strata/Source/StrataEngine.h:117:25: warning: implicit conversion changes signedness: 'int' to 'size_type' (aka 'unsigned long') [-Wsign-conversion]
+  117 |                     a[i + j] = u + v; a[i + j + half] = u - v;
+      |                     ~ ~~^~~
+/Users/runner/work/strata/strata/Source/StrataEngine.h:117:47: warning: implicit conversion changes signedness: 'int' to 'size_type' (aka 'unsigned long') [-Wsign-conversion]
+  117 |                     a[i + j] = u + v; a[i + j + half] = u - v;
+      |                                       ~ ~~~~~~^~~~~~
+/Users/runner/work/strata/strata/Source/StrataEngine.h:198:37: warning: implicit conversion changes signedness: 'int' to 'size_t' (aka 'unsigned long') [-Wsign-conversion]
+  198 |         histMag.assign((size_t) H * K, 0.f); histIF.assign((size_t) H * K, 0.f);
+      |                                   ~ ^
+/Users/runner/work/strata/strata/Source/StrataEngine.h:198:73: warning: implicit conversion changes signedness: 'int' to 'size_t' (aka 'unsigned long') [-Wsign-conversion]
+  198 |         histMag.assign((size_t) H * K, 0.f); histIF.assign((size_t) H * K, 0.f);
+      |                                                                       ~ ^
+/Users/runner/work/strata/strata/Source/StrataEngine.h:199:58: warning: implicit conversion changes signedness: 'int' to 'size_t' (aka 'unsigned long') [-Wsign-conversion]
+  199 |         medDepth = 9; medRing.assign((size_t) medDepth * K, 0.f);
+      |                                                        ~ ^
+/Users/runner/work/strata/strata/Source/StrataEngine.h:310:45: warning: implicit conversion changes signedness: 'int' to 'size_t' (aka 'unsigned long') [-Wsign-conversion]
+  310 |         float* hm = &histMag[(size_t) cur * K];
+      |                                           ~ ^
+/Users/runner/work/strata/strata/Source/StrataEngine.h:311:44: warning: implicit conversion changes signedness: 'int' to 'size_t' (aka 'unsigned long') [-Wsign-conversion]
+  311 |         float* hf = &histIF[(size_t) cur * K];
+      |                                          ~ ^
+/Users/runner/work/strata/strata/Source/StrataEngine.h:353:56: warning: implicit conversion changes signedness: 'int' to 'size_t' (aka 'unsigned long') [-Wsign-conversion]
+  353 |                 const float m = histMag[(size_t) src * K + (size_t) k];
+      |                                                      ~ ^
+/Users/runner/work/strata/strata/Source/StrataEngine.h:354:55: warning: implicit conversion changes signedness: 'int' to 'size_t' (aka 'unsigned long') [-Wsign-conversion]
+  354 |                 const float f = histIF[(size_t) src * K + (size_t) k];
+      |                                                     ~ ^
+/Users/runner/work/strata/strata/Source/StrataEngine.h:359:113: warning: implicit conversion changes signedness: 'int' to 'size_t' (aka 'unsigned long') [-Wsign-conversion]
+  359 |             tnF[(size_t) k] = back[b] == 0 ? ifreq[(size_t) k] : histIF[(size_t) ((frameIndex - back[b]) % H) * K + (size_t) k];
+      |                                                                                                               ~ ^
+In file included from /Users/runner/work/strata/strata/Source/PluginEditor.cpp:4:
+In file included from /Users/runner/work/strata/strata/Source/PluginEditor.h:4:
+In file included from /Users/runner/work/strata/strata/Source/PluginProcessor.h:3:
+In file included from /Users/runner/work/strata/strata/Source/Params.h:3:
+/Users/runner/work/strata/strata/Source/StrataEngine.h:101:20: warning: implicit conversion changes signedness: 'int' to 'size_type' (aka 'unsigned long') [-Wsign-conversion]
+  101 |         rev.resize(n);
+      |             ~~~~~~ ^
+/Users/runner/work/strata/strata/Source/StrataEngine.h:102:131: warning: implicit conversion changes signedness: 'int' to 'size_type' (aka 'unsigned long') [-Wsign-conversion]
+  102 |         for (int i = 0; i < n; ++i) { int r = 0; for (int b = 0; b < log2n; ++b) if (i & (1 << b)) r |= 1 << (log2n - 1 - b); rev[i] = r; }
+      |                                                                                                                               ~~~ ^
+/Users/runner/work/strata/strata/Source/StrataEngine.h:103:21: warning: implicit conversion changes signedness: 'int' to 'size_type' (aka 'unsigned long') [-Wsign-conversion]
+  103 |         tw.resize(n / 2);
+      |            ~~~~~~ ~~^~~
+/Users/runner/work/strata/strata/Source/StrataEngine.h:104:44: warning: implicit conversion changes signedness: 'int' to 'size_type' (aka 'unsigned long') [-Wsign-conversion]
+  104 |         for (int i = 0; i < n / 2; ++i) tw[i] = std::polar(1.0f, (float) (-2.0 * kPi * i / n));
+      |                                         ~~ ^
+/Users/runner/work/strata/strata/Source/StrataEngine.h:108:49: warning: implicit conversion changes signedness: 'int' to 'size_type' (aka 'unsigned long') [-Wsign-conversion]
+  108 |         for (int i = 0; i < N; ++i) if (i < rev[i]) std::swap(a[i], a[rev[i]]);
+      |                                             ~~~ ^
+/Users/runner/work/strata/strata/Source/StrataEngine.h:108:71: warning: implicit conversion changes signedness: 'const value_type' (aka 'const int') to 'size_type' (aka 'unsigned long') [-Wsign-conversion]
+  108 |         for (int i = 0; i < N; ++i) if (i < rev[i]) std::swap(a[i], a[rev[i]]);
+      |                                                                     ~ ^~~~~~
+/Users/runner/work/strata/strata/Source/StrataEngine.h:108:75: warning: implicit conversion changes signedness: 'int' to 'size_type' (aka 'unsigned long') [-Wsign-conversion]
+  108 |         for (int i = 0; i < N; ++i) if (i < rev[i]) std::swap(a[i], a[rev[i]]);
+      |                                                                       ~~~ ^
+/Users/runner/work/strata/strata/Source/StrataEngine.h:108:65: warning: implicit conversion changes signedness: 'int' to 'size_type' (aka 'unsigned long') [-Wsign-conversion]
+  108 |         for (int i = 0; i < N; ++i) if (i < rev[i]) std::swap(a[i], a[rev[i]]);
+      |                                                               ~ ^
+/Users/runner/work/strata/strata/Source/StrataEngine.h:115:35: warning: implicit conversion changes signedness: 'int' to 'size_type' (aka 'unsigned long') [-Wsign-conversion]
+  115 |                     auto w = tw[j * step]; if (inverse) w = std::conj(w);
+      |                              ~~ ~~^~~~~~
+/Users/runner/work/strata/strata/Source/StrataEngine.h:116:34: warning: implicit conversion changes signedness: 'int' to 'size_type' (aka 'unsigned long') [-Wsign-conversion]
+  116 |                     auto u = a[i + j], v = a[i + j + half] * w;
+      |                              ~ ~~^~~
+/Users/runner/work/strata/strata/Source/StrataEngine.h:116:52: warning: implicit conversion changes signedness: 'int' to 'size_type' (aka 'unsigned long') [-Wsign-conversion]
+  116 |                     auto u = a[i + j], v = a[i + j + half] * w;
+      |                                            ~ ~~~~~~^~~~~~
+/Users/runner/work/strata/strata/Source/StrataEngine.h:117:25: warning: implicit conversion changes signedness: 'int' to 'size_type' (aka 'unsigned long') [-Wsign-conversion]
+  117 |                     a[i + j] = u + v; a[i + j + half] = u - v;
+      |                     ~ ~~^~~
+/Users/runner/work/strata/strata/Source/StrataEngine.h:117:47: warning: implicit conversion changes signedness: 'int' to 'size_type' (aka 'unsigned long') [-Wsign-conversion]
+  117 |                     a[i + j] = u + v; a[i + j + half] = u - v;
+      |                                       ~ ~~~~~~^~~~~~
+/Users/runner/work/strata/strata/Source/StrataEngine.h:198:37: warning: implicit conversion changes signedness: 'int' to 'size_t' (aka 'unsigned long') [-Wsign-conversion]
+  198 |         histMag.assign((size_t) H * K, 0.f); histIF.assign((size_t) H * K, 0.f);
+      |                                   ~ ^
+/Users/runner/work/strata/strata/Source/StrataEngine.h:198:73: warning: implicit conversion changes signedness: 'int' to 'size_t' (aka 'unsigned long') [-Wsign-conversion]
+  198 |         histMag.assign((size_t) H * K, 0.f); histIF.assign((size_t) H * K, 0.f);
+      |                                                                       ~ ^
+/Users/runner/work/strata/strata/Source/StrataEngine.h:199:58: warning: implicit conversion changes signedness: 'int' to 'size_t' (aka 'unsigned long') [-Wsign-conversion]
+  199 |         medDepth = 9; medRing.assign((size_t) medDepth * K, 0.f);
+      |                                                        ~ ^
+/Users/runner/work/strata/strata/Source/StrataEngine.h:310:45: warning: implicit conversion changes signedness: 'int' to 'size_t' (aka 'unsigned long') [-Wsign-conversion]
+  310 |         float* hm = &histMag[(size_t) cur * K];
+      |                                           ~ ^
+/Users/runner/work/strata/strata/Source/StrataEngine.h:311:44: warning: implicit conversion changes signedness: 'int' to 'size_t' (aka 'unsigned long') [-Wsign-conversion]
+  311 |         float* hf = &histIF[(size_t) cur * K];
+      |                                          ~ ^
+/Users/runner/work/strata/strata/Source/StrataEngine.h:353:56: warning: implicit conversion changes signedness: 'int' to 'size_t' (aka 'unsigned long') [-Wsign-conversion]
+  353 |                 const float m = histMag[(size_t) src * K + (size_t) k];
+      |                                                      ~ ^
+/Users/runner/work/strata/strata/Source/StrataEngine.h:354:55: warning: implicit conversion changes signedness: 'int' to 'size_t' (aka 'unsigned long') [-Wsign-conversion]
+  354 |                 const float f = histIF[(size_t) src * K + (size_t) k];
+      |                                                     ~ ^
+/Users/runner/work/strata/strata/Source/StrataEngine.h:359:113: warning: implicit conversion changes signedness: 'int' to 'size_t' (aka 'unsigned long') [-Wsign-conversion]
+  359 |             tnF[(size_t) k] = back[b] == 0 ? ifreq[(size_t) k] : histIF[(size_t) ((frameIndex - back[b]) % H) * K + (size_t) k];
+      |                                                                                                               ~ ^
+/Users/runner/work/strata/strata/Source/PluginEditor.cpp:283:47: warning: multiple unsequenced modifications to 'k' [-Wunsequenced]
+  283 |     p.startNewSubPath(r.getX() + jit((float) k++), r.getY() + jit((float) k++));
+      |                                               ^                            ~~
+/Users/runner/work/strata/strata/Source/PluginEditor.cpp:481:50: warning: 'getStringWidthFloat' is deprecated: Use GlyphArrangement or TextLayout to compute text layouts [-Wdeprecated-declarations]
+  481 |     const int w = jmin(320, (int) ui::text(13.f).getStringWidthFloat(tip) + 28);
+      |                                                  ^
+/Users/runner/work/strata/strata/JUCE/modules/juce_graphics/fonts/juce_Font.h:484:7: note: 'getStringWidthFloat' has been explicitly marked deprecated here
+  484 |     [[deprecated ("Use GlyphArrangement or TextLayout to compute text layouts")]]
+      |       ^
+/Users/runner/work/strata/strata/Source/PluginEditor.cpp:482:54: warning: 'getStringWidthFloat' is deprecated: Use GlyphArrangement or TextLayout to compute text layouts [-Wdeprecated-declarations]
+  482 |     const int lines = (int) std::ceil(ui::text(13.f).getStringWidthFloat(tip) / (w - 24.f)) + 1;
+      |                                                      ^
+/Users/runner/work/strata/strata/JUCE/modules/juce_graphics/fonts/juce_Font.h:484:7: note: 'getStringWidthFloat' has been explicitly marked deprecated here
+  484 |     [[deprecated ("Use GlyphArrangement or TextLayout to compute text layouts")]]
+      |       ^
+/Users/runner/work/strata/strata/Source/PluginEditor.cpp:818:37: warning: implicit conversion turns floating-point number into integer: 'float' to 'int64' (aka 'long long') [-Wfloat-conversion]
+  818 |     h = h * 31 + (selected ? 1 : 0) + proc.apvts.getRawParameterValue(ids::cycle)->load() * 7;
+      |       ~ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+/Users/runner/work/strata/strata/Source/PluginEditor.cpp:977:44: warning: 'getStringWidthFloat' is deprecated: Use GlyphArrangement or TextLayout to compute text layouts [-Wdeprecated-declarations]
+  977 |     const int tw = (int) ui::display(32.f).getStringWidthFloat(title);
+      |                                            ^
+/Users/runner/work/strata/strata/JUCE/modules/juce_graphics/fonts/juce_Font.h:484:7: note: 'getStringWidthFloat' has been explicitly marked deprecated here
+  484 |     [[deprecated ("Use GlyphArrangement or TextLayout to compute text layouts")]]
+      |       ^
+21 warnings generated.
+In file included from /Users/runner/work/strata/strata/Source/PluginEditor.cpp:4:
+/Users/runner/work/strata/strata/Source/PluginEditor.h:125:9: warning: private field 'boundMode' is not used [-Wunused-private-field]
+  125 |     int boundMode = -1;
+      |         ^
+/Users/runner/work/strata/strata/Source/PluginEditor.h:148:22: warning: private field 'proc' is not used [-Wunused-private-field]
+  148 |     StrataProcessor& proc;
+      |                      ^
+[ 31%] Linking CXX executable juce_vst3_helper
+[ 31%] Built target juce_vst3_helper
+[ 34%] Building CXX object CMakeFiles/STRATA.dir/JUCE/modules/juce_gui_extra/juce_gui_extra.mm.o
+In file included from /Users/runner/work/strata/strata/Source/PluginProcessor.cpp:1:
+In file included from /Users/runner/work/strata/strata/Source/PluginProcessor.h:3:
+In file included from /Users/runner/work/strata/strata/Source/Params.h:3:
+/Users/runner/work/strata/strata/Source/StrataEngine.h:101:20: warning: implicit conversion changes signedness: 'int' to 'size_type' (aka 'unsigned long') [-Wsign-conversion]
+  101 |         rev.resize(n);
+      |             ~~~~~~ ^
+/Users/runner/work/strata/strata/Source/StrataEngine.h:102:131: warning: implicit conversion changes signedness: 'int' to 'size_type' (aka 'unsigned long') [-Wsign-conversion]
+  102 |         for (int i = 0; i < n; ++i) { int r = 0; for (int b = 0; b < log2n; ++b) if (i & (1 << b)) r |= 1 << (log2n - 1 - b); rev[i] = r; }
+      |                                                                                                                               ~~~ ^
+/Users/runner/work/strata/strata/Source/StrataEngine.h:103:21: warning: implicit conversion changes signedness: 'int' to 'size_type' (aka 'unsigned long') [-Wsign-conversion]
+  103 |         tw.resize(n / 2);
+      |            ~~~~~~ ~~^~~
+/Users/runner/work/strata/strata/Source/StrataEngine.h:104:44: warning: implicit conversion changes signedness: 'int' to 'size_type' (aka 'unsigned long') [-Wsign-conversion]
+  104 |         for (int i = 0; i < n / 2; ++i) tw[i] = std::polar(1.0f, (float) (-2.0 * kPi * i / n));
+      |                                         ~~ ^
+/Users/runner/work/strata/strata/Source/StrataEngine.h:108:49: warning: implicit conversion changes signedness: 'int' to 'size_type' (aka 'unsigned long') [-Wsign-conversion]
+  108 |         for (int i = 0; i < N; ++i) if (i < rev[i]) std::swap(a[i], a[rev[i]]);
+      |                                             ~~~ ^
+/Users/runner/work/strata/strata/Source/StrataEngine.h:108:71: warning: implicit conversion changes signedness: 'const value_type' (aka 'const int') to 'size_type' (aka 'unsigned long') [-Wsign-conversion]
+  108 |         for (int i = 0; i < N; ++i) if (i < rev[i]) std::swap(a[i], a[rev[i]]);
+      |                                                                     ~ ^~~~~~
+/Users/runner/work/strata/strata/Source/StrataEngine.h:108:75: warning: implicit conversion changes signedness: 'int' to 'size_type' (aka 'unsigned long') [-Wsign-conversion]
+  108 |         for (int i = 0; i < N; ++i) if (i < rev[i]) std::swap(a[i], a[rev[i]]);
+      |                                                                       ~~~ ^
+/Users/runner/work/strata/strata/Source/StrataEngine.h:108:65: warning: implicit conversion changes signedness: 'int' to 'size_type' (aka 'unsigned long') [-Wsign-conversion]
+  108 |         for (int i = 0; i < N; ++i) if (i < rev[i]) std::swap(a[i], a[rev[i]]);
+      |                                                               ~ ^
+/Users/runner/work/strata/strata/Source/StrataEngine.h:115:35: warning: implicit conversion changes signedness: 'int' to 'size_type' (aka 'unsigned long') [-Wsign-conversion]
+  115 |                     auto w = tw[j * step]; if (inverse) w = std::conj(w);
+      |                              ~~ ~~^~~~~~
+/Users/runner/work/strata/strata/Source/StrataEngine.h:116:34: warning: implicit conversion changes signedness: 'int' to 'size_type' (aka 'unsigned long') [-Wsign-conversion]
+  116 |                     auto u = a[i + j], v = a[i + j + half] * w;
+      |                              ~ ~~^~~
+/Users/runner/work/strata/strata/Source/StrataEngine.h:116:52: warning: implicit conversion changes signedness: 'int' to 'size_type' (aka 'unsigned long') [-Wsign-conversion]
+  116 |                     auto u = a[i + j], v = a[i + j + half] * w;
+      |                                            ~ ~~~~~~^~~~~~
+/Users/runner/work/strata/strata/Source/StrataEngine.h:117:25: warning: implicit conversion changes signedness: 'int' to 'size_type' (aka 'unsigned long') [-Wsign-conversion]
+  117 |                     a[i + j] = u + v; a[i + j + half] = u - v;
+      |                     ~ ~~^~~
+/Users/runner/work/strata/strata/Source/StrataEngine.h:117:47: warning: implicit conversion changes signedness: 'int' to 'size_type' (aka 'unsigned long') [-Wsign-conversion]
+  117 |                     a[i + j] = u + v; a[i + j + half] = u - v;
+      |                                       ~ ~~~~~~^~~~~~
+/Users/runner/work/strata/strata/Source/StrataEngine.h:198:37: warning: implicit conversion changes signedness: 'int' to 'size_t' (aka 'unsigned long') [-Wsign-conversion]
+  198 |         histMag.assign((size_t) H * K, 0.f); histIF.assign((size_t) H * K, 0.f);
+      |                                   ~ ^
+/Users/runner/work/strata/strata/Source/StrataEngine.h:198:73: warning: implicit conversion changes signedness: 'int' to 'size_t' (aka 'unsigned long') [-Wsign-conversion]
+  198 |         histMag.assign((size_t) H * K, 0.f); histIF.assign((size_t) H * K, 0.f);
+      |                                                                       ~ ^
+/Users/runner/work/strata/strata/Source/StrataEngine.h:199:58: warning: implicit conversion changes signedness: 'int' to 'size_t' (aka 'unsigned long') [-Wsign-conversion]
+  199 |         medDepth = 9; medRing.assign((size_t) medDepth * K, 0.f);
+      |                                                        ~ ^
+/Users/runner/work/strata/strata/Source/StrataEngine.h:310:45: warning: implicit conversion changes signedness: 'int' to 'size_t' (aka 'unsigned long') [-Wsign-conversion]
+  310 |         float* hm = &histMag[(size_t) cur * K];
+      |                                           ~ ^
+/Users/runner/work/strata/strata/Source/StrataEngine.h:311:44: warning: implicit conversion changes signedness: 'int' to 'size_t' (aka 'unsigned long') [-Wsign-conversion]
+  311 |         float* hf = &histIF[(size_t) cur * K];
+      |                                          ~ ^
+/Users/runner/work/strata/strata/Source/StrataEngine.h:353:56: warning: implicit conversion changes signedness: 'int' to 'size_t' (aka 'unsigned long') [-Wsign-conversion]
+  353 |                 const float m = histMag[(size_t) src * K + (size_t) k];
+      |                                                      ~ ^
+/Users/runner/work/strata/strata/Source/StrataEngine.h:354:55: warning: implicit conversion changes signedness: 'int' to 'size_t' (aka 'unsigned long') [-Wsign-conversion]
+  354 |                 const float f = histIF[(size_t) src * K + (size_t) k];
+      |                                                     ~ ^
+/Users/runner/work/strata/strata/Source/StrataEngine.h:359:113: warning: implicit conversion changes signedness: 'int' to 'size_t' (aka 'unsigned long') [-Wsign-conversion]
+  359 |             tnF[(size_t) k] = back[b] == 0 ? ifreq[(size_t) k] : histIF[(size_t) ((frameIndex - back[b]) % H) * K + (size_t) k];
+      |                                                                                                               ~ ^
+28 warnings generated.
+21 warnings generated.
+[ 36%] Building CXX object CMakeFiles/STRATA.dir/JUCE/modules/juce_gui_basics/juce_gui_basics.mm.o
+In file included from /Users/runner/work/strata/strata/Source/PluginEditor.cpp:4:
+In file included from /Users/runner/work/strata/strata/Source/PluginEditor.h:4:
+In file included from /Users/runner/work/strata/strata/Source/PluginProcessor.h:3:
+In file included from /Users/runner/work/strata/strata/Source/Params.h:3:
+/Users/runner/work/strata/strata/Source/StrataEngine.h:101:20: warning: implicit conversion changes signedness: 'int' to 'size_type' (aka 'unsigned long') [-Wsign-conversion]
+  101 |         rev.resize(n);
+      |             ~~~~~~ ^
+/Users/runner/work/strata/strata/Source/StrataEngine.h:102:131: warning: implicit conversion changes signedness: 'int' to 'size_type' (aka 'unsigned long') [-Wsign-conversion]
+  102 |         for (int i = 0; i < n; ++i) { int r = 0; for (int b = 0; b < log2n; ++b) if (i & (1 << b)) r |= 1 << (log2n - 1 - b); rev[i] = r; }
+      |                                                                                                                               ~~~ ^
+/Users/runner/work/strata/strata/Source/StrataEngine.h:103:21: warning: implicit conversion changes signedness: 'int' to 'size_type' (aka 'unsigned long') [-Wsign-conversion]
+  103 |         tw.resize(n / 2);
+      |            ~~~~~~ ~~^~~
+/Users/runner/work/strata/strata/Source/StrataEngine.h:104:44: warning: implicit conversion changes signedness: 'int' to 'size_type' (aka 'unsigned long') [-Wsign-conversion]
+  104 |         for (int i = 0; i < n / 2; ++i) tw[i] = std::polar(1.0f, (float) (-2.0 * kPi * i / n));
+      |                                         ~~ ^
+/Users/runner/work/strata/strata/Source/StrataEngine.h:108:49: warning: implicit conversion changes signedness: 'int' to 'size_type' (aka 'unsigned long') [-Wsign-conversion]
+  108 |         for (int i = 0; i < N; ++i) if (i < rev[i]) std::swap(a[i], a[rev[i]]);
+      |                                             ~~~ ^
+/Users/runner/work/strata/strata/Source/StrataEngine.h:108:71: warning: implicit conversion changes signedness: 'const value_type' (aka 'const int') to 'size_type' (aka 'unsigned long') [-Wsign-conversion]
+  108 |         for (int i = 0; i < N; ++i) if (i < rev[i]) std::swap(a[i], a[rev[i]]);
+      |                                                                     ~ ^~~~~~
+/Users/runner/work/strata/strata/Source/StrataEngine.h:108:75: warning: implicit conversion changes signedness: 'int' to 'size_type' (aka 'unsigned long') [-Wsign-conversion]
+  108 |         for (int i = 0; i < N; ++i) if (i < rev[i]) std::swap(a[i], a[rev[i]]);
+      |                                                                       ~~~ ^
+/Users/runner/work/strata/strata/Source/StrataEngine.h:108:65: warning: implicit conversion changes signedness: 'int' to 'size_type' (aka 'unsigned long') [-Wsign-conversion]
+  108 |         for (int i = 0; i < N; ++i) if (i < rev[i]) std::swap(a[i], a[rev[i]]);
+      |                                                               ~ ^
+/Users/runner/work/strata/strata/Source/StrataEngine.h:115:35: warning: implicit conversion changes signedness: 'int' to 'size_type' (aka 'unsigned long') [-Wsign-conversion]
+  115 |                     auto w = tw[j * step]; if (inverse) w = std::conj(w);
+      |                              ~~ ~~^~~~~~
+/Users/runner/work/strata/strata/Source/StrataEngine.h:116:34: warning: implicit conversion changes signedness: 'int' to 'size_type' (aka 'unsigned long') [-Wsign-conversion]
+  116 |                     auto u = a[i + j], v = a[i + j + half] * w;
+      |                              ~ ~~^~~
+/Users/runner/work/strata/strata/Source/StrataEngine.h:116:52: warning: implicit conversion changes signedness: 'int' to 'size_type' (aka 'unsigned long') [-Wsign-conversion]
+  116 |                     auto u = a[i + j], v = a[i + j + half] * w;
+      |                                            ~ ~~~~~~^~~~~~
+/Users/runner/work/strata/strata/Source/StrataEngine.h:117:25: warning: implicit conversion changes signedness: 'int' to 'size_type' (aka 'unsigned long') [-Wsign-conversion]
+  117 |                     a[i + j] = u + v; a[i + j + half] = u - v;
+      |                     ~ ~~^~~
+/Users/runner/work/strata/strata/Source/StrataEngine.h:117:47: warning: implicit conversion changes signedness: 'int' to 'size_type' (aka 'unsigned long') [-Wsign-conversion]
+  117 |                     a[i + j] = u + v; a[i + j + half] = u - v;
+      |                                       ~ ~~~~~~^~~~~~
+/Users/runner/work/strata/strata/Source/StrataEngine.h:198:37: warning: implicit conversion changes signedness: 'int' to 'size_t' (aka 'unsigned long') [-Wsign-conversion]
+  198 |         histMag.assign((size_t) H * K, 0.f); histIF.assign((size_t) H * K, 0.f);
+      |                                   ~ ^
+/Users/runner/work/strata/strata/Source/StrataEngine.h:198:73: warning: implicit conversion changes signedness: 'int' to 'size_t' (aka 'unsigned long') [-Wsign-conversion]
+  198 |         histMag.assign((size_t) H * K, 0.f); histIF.assign((size_t) H * K, 0.f);
+      |                                                                       ~ ^
+/Users/runner/work/strata/strata/Source/StrataEngine.h:199:58: warning: implicit conversion changes signedness: 'int' to 'size_t' (aka 'unsigned long') [-Wsign-conversion]
+  199 |         medDepth = 9; medRing.assign((size_t) medDepth * K, 0.f);
+      |                                                        ~ ^
+/Users/runner/work/strata/strata/Source/StrataEngine.h:310:45: warning: implicit conversion changes signedness: 'int' to 'size_t' (aka 'unsigned long') [-Wsign-conversion]
+  310 |         float* hm = &histMag[(size_t) cur * K];
+      |                                           ~ ^
+/Users/runner/work/strata/strata/Source/StrataEngine.h:311:44: warning: implicit conversion changes signedness: 'int' to 'size_t' (aka 'unsigned long') [-Wsign-conversion]
+  311 |         float* hf = &histIF[(size_t) cur * K];
+      |                                          ~ ^
+/Users/runner/work/strata/strata/Source/StrataEngine.h:353:56: warning: implicit conversion changes signedness: 'int' to 'size_t' (aka 'unsigned long') [-Wsign-conversion]
+  353 |                 const float m = histMag[(size_t) src * K + (size_t) k];
+      |                                                      ~ ^
+/Users/runner/work/strata/strata/Source/StrataEngine.h:354:55: warning: implicit conversion changes signedness: 'int' to 'size_t' (aka 'unsigned long') [-Wsign-conversion]
+  354 |                 const float f = histIF[(size_t) src * K + (size_t) k];
+      |                                                     ~ ^
+/Users/runner/work/strata/strata/Source/StrataEngine.h:359:113: warning: implicit conversion changes signedness: 'int' to 'size_t' (aka 'unsigned long') [-Wsign-conversion]
+  359 |             tnF[(size_t) k] = back[b] == 0 ? ifreq[(size_t) k] : histIF[(size_t) ((frameIndex - back[b]) % H) * K + (size_t) k];
+      |                                                                                                               ~ ^
+/Users/runner/work/strata/strata/Source/PluginEditor.cpp:283:47: warning: multiple unsequenced modifications to 'k' [-Wunsequenced]
+  283 |     p.startNewSubPath(r.getX() + jit((float) k++), r.getY() + jit((float) k++));
+      |                                               ^                            ~~
+/Users/runner/work/strata/strata/Source/PluginEditor.cpp:481:50: warning: 'getStringWidthFloat' is deprecated: Use GlyphArrangement or TextLayout to compute text layouts [-Wdeprecated-declarations]
+  481 |     const int w = jmin(320, (int) ui::text(13.f).getStringWidthFloat(tip) + 28);
+      |                                                  ^
+/Users/runner/work/strata/strata/JUCE/modules/juce_graphics/fonts/juce_Font.h:484:7: note: 'getStringWidthFloat' has been explicitly marked deprecated here
+  484 |     [[deprecated ("Use GlyphArrangement or TextLayout to compute text layouts")]]
+      |       ^
+/Users/runner/work/strata/strata/Source/PluginEditor.cpp:482:54: warning: 'getStringWidthFloat' is deprecated: Use GlyphArrangement or TextLayout to compute text layouts [-Wdeprecated-declarations]
+  482 |     const int lines = (int) std::ceil(ui::text(13.f).getStringWidthFloat(tip) / (w - 24.f)) + 1;
+      |                                                      ^
+/Users/runner/work/strata/strata/JUCE/modules/juce_graphics/fonts/juce_Font.h:484:7: note: 'getStringWidthFloat' has been explicitly marked deprecated here
+  484 |     [[deprecated ("Use GlyphArrangement or TextLayout to compute text layouts")]]
+      |       ^
+/Users/runner/work/strata/strata/Source/PluginEditor.cpp:818:37: warning: implicit conversion turns floating-point number into integer: 'float' to 'int64' (aka 'long long') [-Wfloat-conversion]
+  818 |     h = h * 31 + (selected ? 1 : 0) + proc.apvts.getRawParameterValue(ids::cycle)->load() * 7;
+      |       ~ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+/Users/runner/work/strata/strata/Source/PluginEditor.cpp:977:44: warning: 'getStringWidthFloat' is deprecated: Use GlyphArrangement or TextLayout to compute text layouts [-Wdeprecated-declarations]
+  977 |     const int tw = (int) ui::display(32.f).getStringWidthFloat(title);
+      |                                            ^
+/Users/runner/work/strata/strata/JUCE/modules/juce_graphics/fonts/juce_Font.h:484:7: note: 'getStringWidthFloat' has been explicitly marked deprecated here
+  484 |     [[deprecated ("Use GlyphArrangement or TextLayout to compute text layouts")]]
+      |       ^
+In file included from /Users/runner/work/strata/strata/JUCE/modules/juce_gui_basics/juce_gui_basics.mm:35:
+/Users/runner/work/strata/strata/JUCE/modules/juce_gui_basics/juce_gui_basics.cpp:61:2: warning: This version of JUCE does not use the splash screen, the flag JUCE_DISPLAY_SPLASH_SCREEN is ignored [-W#pragma-messages]
+   61 |  JUCE_COMPILER_WARNING ("This version of JUCE does not use the splash screen, the flag JUCE_DISPLAY_SPLASH_SCREEN is ignored")
+      |  ^
+/Users/runner/work/strata/strata/JUCE/modules/juce_core/system/juce_PlatformDefs.h:286:38: note: expanded from macro 'JUCE_COMPILER_WARNING'
+  286 |  #define JUCE_COMPILER_WARNING(msg)  _Pragma (JUCE_STRINGIFY (message (msg)))
+      |                                      ^
+<scratch space>:82:2: note: expanded from here
+   82 |  message ("This version of JUCE does not use the splash screen, the flag JUCE_DISPLAY_SPLASH_SCREEN is ignored")
+      |  ^
+In file included from /Users/runner/work/strata/strata/Source/PluginEditor.cpp:4:
+/Users/runner/work/strata/strata/Source/PluginEditor.h:125:9: warning: private field 'boundMode' is not used [-Wunused-private-field]
+  125 |     int boundMode = -1;
+      |         ^
+/Users/runner/work/strata/strata/Source/PluginEditor.h:148:22: warning: private field 'proc' is not used [-Wunused-private-field]
+  148 |     StrataProcessor& proc;
+      |                      ^
+In file included from /Users/runner/work/strata/strata/JUCE/modules/juce_gui_basics/juce_gui_basics.mm:35:
+In file included from /Users/runner/work/strata/strata/JUCE/modules/juce_gui_basics/juce_gui_basics.cpp:187:
+/Users/runner/work/strata/strata/JUCE/modules/juce_gui_basics/native/juce_NSViewComponentPeer_mac.mm:1636:23: warning: variable 'target' set but not used [-Wunused-but-set-variable]
+ 1636 |             if (auto* target = findCurrentTextInputTarget())
+      |                       ^
+28 warnings generated.
+[ 39%] Building CXX object CMakeFiles/STRATA.dir/JUCE/modules/juce_graphics/juce_graphics_Harfbuzz.cpp.o
+[ 41%] Building C object CMakeFiles/STRATA.dir/JUCE/modules/juce_graphics/juce_graphics_Sheenbidi.c.o
+[ 43%] Building CXX object CMakeFiles/STRATA.dir/JUCE/modules/juce_graphics/juce_graphics.mm.o
+[ 46%] Building CXX object CMakeFiles/STRATA.dir/JUCE/modules/juce_events/juce_events.mm.o
+[ 48%] Building CXX object CMakeFiles/STRATA.dir/JUCE/modules/juce_core/juce_core_CompilationTime.cpp.o
+[ 51%] Building CXX object CMakeFiles/STRATA.dir/JUCE/modules/juce_core/juce_core.mm.o
+2 warnings generated.
+In file included from /Users/runner/work/strata/strata/JUCE/modules/juce_gui_basics/juce_gui_basics.mm:35:
+/Users/runner/work/strata/strata/JUCE/modules/juce_gui_basics/juce_gui_basics.cpp:61:2: warning: This version of JUCE does not use the splash screen, the flag JUCE_DISPLAY_SPLASH_SCREEN is ignored [-W#pragma-messages]
+   61 |  JUCE_COMPILER_WARNING ("This version of JUCE does not use the splash screen, the flag JUCE_DISPLAY_SPLASH_SCREEN is ignored")
+      |  ^
+/Users/runner/work/strata/strata/JUCE/modules/juce_core/system/juce_PlatformDefs.h:286:38: note: expanded from macro 'JUCE_COMPILER_WARNING'
+  286 |  #define JUCE_COMPILER_WARNING(msg)  _Pragma (JUCE_STRINGIFY (message (msg)))
+      |                                      ^
+<scratch space>:311:2: note: expanded from here
+  311 |  message ("This version of JUCE does not use the splash screen, the flag JUCE_DISPLAY_SPLASH_SCREEN is ignored")
+      |  ^
+In file included from /Users/runner/work/strata/strata/JUCE/modules/juce_gui_basics/juce_gui_basics.mm:35:
+In file included from /Users/runner/work/strata/strata/JUCE/modules/juce_gui_basics/juce_gui_basics.cpp:187:
+/Users/runner/work/strata/strata/JUCE/modules/juce_gui_basics/native/juce_NSViewComponentPeer_mac.mm:1636:23: warning: variable 'target' set but not used [-Wunused-but-set-variable]
+ 1636 |             if (auto* target = findCurrentTextInputTarget())
+      |                       ^
+[ 53%] Building CXX object CMakeFiles/STRATA.dir/JUCE/modules/juce_data_structures/juce_data_structures.mm.o
+[ 56%] Building CXX object CMakeFiles/STRATA.dir/JUCE/modules/juce_audio_basics/juce_audio_basics.mm.o
+[ 58%] Building CXX object CMakeFiles/STRATA.dir/JUCE/modules/juce_audio_utils/juce_audio_utils.mm.o
+[ 60%] Building CXX object CMakeFiles/STRATA.dir/JUCE/modules/juce_audio_formats/juce_audio_formats.mm.o
+[ 63%] Building CXX object CMakeFiles/STRATA.dir/JUCE/modules/juce_audio_devices/juce_audio_devices.mm.o
+[ 65%] Building CXX object CMakeFiles/STRATA.dir/JUCE/modules/juce_dsp/juce_dsp.mm.o
+2 warnings generated.
+[ 68%] Linking CXX static library STRATA_artefacts/Release/libSTRATA_SharedCode.a
+[ 68%] Built target STRATA
+[ 70%] Generating STRATA_artefacts/JuceLibraryCode/STRATA_VST3/PkgInfo
+[ 73%] Building CXX object CMakeFiles/STRATA_VST3.dir/JUCE/modules/juce_audio_plugin_client/juce_audio_plugin_client_Standalone.cpp.o
+[ 75%] Building CXX object CMakeFiles/STRATA_VST3.dir/JUCE/modules/juce_audio_plugin_client/juce_audio_plugin_client_AAX_utils.cpp.o
+[ 78%] Building CXX object CMakeFiles/STRATA_VST3.dir/JUCE/modules/juce_audio_plugin_client/juce_audio_plugin_client_ARA.cpp.o
+[ 80%] Building CXX object CMakeFiles/STRATA_VST3.dir/JUCE/modules/juce_audio_plugin_client/juce_audio_plugin_client_Unity.cpp.o
+[ 82%] Building CXX object CMakeFiles/STRATA_VST3.dir/JUCE/modules/juce_audio_plugin_client/juce_audio_plugin_client_AAX.mm.o
+[ 85%] Building CXX object CMakeFiles/STRATA_VST3.dir/JUCE/modules/juce_audio_plugin_client/juce_audio_plugin_client_AU_1.mm.o
+[ 87%] Building CXX object CMakeFiles/STRATA_VST3.dir/JUCE/modules/juce_audio_plugin_client/juce_audio_plugin_client_AU_2.mm.o
+[ 90%] Building CXX object CMakeFiles/STRATA_VST3.dir/JUCE/modules/juce_audio_plugin_client/juce_audio_plugin_client_AUv3.mm.o
+[ 92%] Building CXX object CMakeFiles/STRATA_VST3.dir/JUCE/modules/juce_audio_plugin_client/juce_audio_plugin_client_LV2.mm.o
+[ 95%] Building CXX object CMakeFiles/STRATA_VST3.dir/JUCE/modules/juce_audio_plugin_client/juce_audio_plugin_client_VST2.mm.o
+[ 97%] Building CXX object CMakeFiles/STRATA_VST3.dir/JUCE/modules/juce_audio_plugin_client/juce_audio_plugin_client_VST3.mm.o
+[100%] Linking CXX CFBundle shared module STRATA_artefacts/Release/VST3/STRATA.vst3/Contents/MacOS/STRATA
+/Users/runner/work/strata/strata/build/STRATA_artefacts/Release/VST3/STRATA.vst3: code object is not signed at all
+In architecture: x86_64
+-- Replacing invalid signature with ad-hoc signature
+removing moduleinfo.json
+creating /Users/runner/work/strata/strata/build/STRATA_artefacts/Release/VST3/STRATA.vst3/Contents/Resources/moduleinfo.json
+[100%] Built target STRATA_VST3
+[ 15%] Built target StrataData
+[ 66%] Built target STRATA
+[ 69%] Generating STRATA_artefacts/JuceLibraryCode/STRATA_AU/PkgInfo
+[ 71%] Building CXX object CMakeFiles/STRATA_AU.dir/JUCE/modules/juce_audio_plugin_client/juce_audio_plugin_client_ARA.cpp.o
+[ 74%] Building CXX object CMakeFiles/STRATA_AU.dir/JUCE/modules/juce_audio_plugin_client/juce_audio_plugin_client_Standalone.cpp.o
+[ 76%] Building CXX object CMakeFiles/STRATA_AU.dir/JUCE/modules/juce_audio_plugin_client/juce_audio_plugin_client_AAX_utils.cpp.o
+[ 79%] Building CXX object CMakeFiles/STRATA_AU.dir/JUCE/modules/juce_audio_plugin_client/juce_audio_plugin_client_Unity.cpp.o
+[ 82%] Building CXX object CMakeFiles/STRATA_AU.dir/JUCE/modules/juce_audio_plugin_client/juce_audio_plugin_client_AU_2.mm.o
+[ 87%] Building CXX object CMakeFiles/STRATA_AU.dir/JUCE/modules/juce_audio_plugin_client/juce_audio_plugin_client_AU_1.mm.o
+[ 87%] Building CXX object CMakeFiles/STRATA_AU.dir/JUCE/modules/juce_audio_plugin_client/juce_audio_plugin_client_AAX.mm.o
+[ 89%] Building CXX object CMakeFiles/STRATA_AU.dir/JUCE/modules/juce_audio_plugin_client/juce_audio_plugin_client_AUv3.mm.o
+[ 92%] Building CXX object CMakeFiles/STRATA_AU.dir/JUCE/modules/juce_audio_plugin_client/juce_audio_plugin_client_LV2.mm.o
+[ 94%] Building CXX object CMakeFiles/STRATA_AU.dir/JUCE/modules/juce_audio_plugin_client/juce_audio_plugin_client_VST2.mm.o
+[ 97%] Building CXX object CMakeFiles/STRATA_AU.dir/JUCE/modules/juce_audio_plugin_client/juce_audio_plugin_client_VST3.mm.o
+[100%] Linking CXX CFBundle shared module STRATA_artefacts/Release/AU/STRATA.component/Contents/MacOS/STRATA
+[100%] Built target STRATA_AU

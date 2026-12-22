@@ -1,0 +1,35 @@
+++ cat VERSION
++ VERSION=0.3.2
++ ART=build/STRATA_artefacts/Release
++ ROOT=pkgroot
++ rm -rf pkgroot
++ mkdir -p pkgroot/Library/Audio/Plug-Ins/VST3 pkgroot/Library/Audio/Plug-Ins/Components dist
++ cp -R build/STRATA_artefacts/Release/VST3/STRATA.vst3 pkgroot/Library/Audio/Plug-Ins/VST3/
++ cp -R build/STRATA_artefacts/Release/AU/STRATA.component pkgroot/Library/Audio/Plug-Ins/Components/
++ codesign --force --deep --sign - pkgroot/Library/Audio/Plug-Ins/VST3/STRATA.vst3
+pkgroot/Library/Audio/Plug-Ins/VST3/STRATA.vst3: replacing existing signature
++ codesign --force --deep --sign - pkgroot/Library/Audio/Plug-Ins/Components/STRATA.component
++ lipo -info pkgroot/Library/Audio/Plug-Ins/VST3/STRATA.vst3/Contents/MacOS/STRATA
+Architectures in the fat file: pkgroot/Library/Audio/Plug-Ins/VST3/STRATA.vst3/Contents/MacOS/STRATA are: x86_64 arm64 
++ pkgbuild --analyze --root pkgroot components.plist
+pkgbuild: Inferring bundle components from contents of pkgroot
+pkgbuild: Writing new component property list to components.plist
++ python3 -
+[{'BundleIsVersionChecked': False, 'BundleOverwriteAction': 'upgrade', 'RootRelativeBundlePath': 'Library/Audio/Plug-Ins/VST3/STRATA.vst3', 'BundleIsRelocatable': False}, {'BundleIsVersionChecked': False, 'BundleOverwriteAction': 'upgrade', 'RootRelativeBundlePath': 'Library/Audio/Plug-Ins/Components/STRATA.component', 'BundleIsRelocatable': False}]
++ chmod +x packaging/scripts/postinstall packaging/scripts/preinstall
++ pkgbuild --root pkgroot --component-plist components.plist --identifier com.strataaudio.strata.pkg --version 0.3.2 --install-location / --scripts packaging/scripts STRATA-core.pkg
+pkgbuild: Reading components from components.plist
+pkgbuild: Adding component at Library/Audio/Plug-Ins/VST3/STRATA.vst3
+pkgbuild: Adding component at Library/Audio/Plug-Ins/Components/STRATA.component
+pkgbuild: Adding top-level preinstall script
+pkgbuild: Adding top-level postinstall script
+pkgbuild: Wrote package to STRATA-core.pkg
++ productbuild --distribution packaging/distribution.xml --package-path . --resources packaging/resources dist/STRATA-0.3.2.pkg
+productbuild: Wrote product to dist/STRATA-0.3.2.pkg
++ ls -la dist
+total 18152
+drwxr-xr-x   5 runner  staff      160 Dec 22 14:33 .
+drwxr-xr-x  18 runner  staff      576 Dec 22 14:33 ..
+-rw-r--r--   1 runner  staff    43756 Dec 22 14:33 build-log.txt
+-rw-r--r--   1 runner  staff     2176 Dec 22 14:33 package-log.txt
+-rw-r--r--   1 runner  staff  9243985 Dec 22 14:33 STRATA-0.3.2.pkg
