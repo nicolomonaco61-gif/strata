@@ -25,10 +25,12 @@ public:
     bool producesMidi() const override { return false; }
     double getTailLengthSeconds() const override { return 0.0; }
 
-    int getNumPrograms() override;
-    int getCurrentProgram() override { return currentPreset; }
-    void setCurrentProgram(int index) override;
-    const juce::String getProgramName(int index) override;
+    // presets are handled by STRATA itself, never through the host's program list:
+    // hosts call setCurrentProgram() when a project is reopened, which used to overwrite the saved sound
+    int getNumPrograms() override { return 1; }
+    int getCurrentProgram() override { return 0; }
+    void setCurrentProgram(int) override {}
+    const juce::String getProgramName(int) override { return "STRATA"; }
     void changeProgramName(int, const juce::String&) override {}
 
     void getStateInformation(juce::MemoryBlock&) override;
@@ -42,8 +44,18 @@ public:
     std::atomic<float> hostBpm { 120.f };
     std::atomic<int> latencySamples { 1024 };
     std::atomic<double> hostSampleRate { 44100.0 };
-    juce::StringArray presetNames() const;
-    juce::StringArray presetCategories() const;
+    // ---- factory presets
+    int factoryCount() const;
+    juce::String factoryName(int i) const;       // "DRUMS · NAME"
+    juce::String factoryCategory(int i) const;
+    void loadFactory(int i);
+    // ---- user presets (Documents/STRATA/Presets/*.strata)
+    static juce::File userPresetFolder();
+    juce::Array<juce::File> userPresets() const;
+    bool saveUserPreset(const juce::String& name);
+    bool loadUserPreset(const juce::File&);
+    void stepPreset(int delta);                   // walks factory + user presets
+    juce::String currentPresetName() const { const juce::ScopedLock sl(nameLock); return presetName; }
     void randomizeBands(const std::array<bool, 5>& locked);
     void randomizeDadi();
     std::array<std::atomic<bool>, 16> dadiLocks {};
@@ -64,7 +76,10 @@ private:
     double sr = 44100.0;
     int maxBlock = 512;
     double internalPpq = 0.0;
-    int currentPreset = 0;
+    int currentIndex = 0;                         // position in factory + user list
+    juce::String presetName { "INIT / TRASPARENTE" };
+    juce::CriticalSection nameLock;
+    void setPresetName(const juce::String& n) { const juce::ScopedLock sl(nameLock); presetName = n; }
     juce::SmoothedValue<float> mixSm, outSm;
 
     struct Cache

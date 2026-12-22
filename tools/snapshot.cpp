@@ -23,6 +23,23 @@ int main(int argc, char** argv)
     if (auto* sp = dynamic_cast<StrataProcessor*>(p.get()))
         for (auto id : { "intona_on", "casc_on", "dadi_on" })
             if (auto* prm = sp->apvts.getParameter(id)) prm->setValueNotifyingHost(1.f);
+    if (auto* sp = dynamic_cast<StrataProcessor*>(p.get()))
+    {
+        auto* prm = sp->apvts.getParameter("b2_mode");
+        prm->setValueNotifyingHost(prm->convertTo0to1(3.f));
+        std::printf("save=%d\n", (int) sp->saveUserPreset("test zz"));
+        prm->setValueNotifyingHost(prm->convertTo0to1(0.f));
+        sp->setCurrentProgram(5);   // host program change must not change anything now
+        std::printf("after host program change b2_mode=%.0f\n", sp->apvts.getRawParameterValue("b2_mode")->load());
+        auto list = sp->userPresets();
+        const bool ok = sp->loadUserPreset(list[0]);
+        std::printf("user presets=%d load=%d b2_mode=%.0f name=%s\n", list.size(), (int) ok,
+                    sp->apvts.getRawParameterValue("b2_mode")->load(), sp->currentPresetName().toRawUTF8());
+        juce::MemoryBlock mb; sp->getStateInformation(mb); sp->loadFactory(3); sp->setStateInformation(mb.getData(), (int) mb.getSize());
+        std::printf("state restore b2_mode=%.0f name=%s\n", sp->apvts.getRawParameterValue("b2_mode")->load(), sp->currentPresetName().toRawUTF8());
+        list[0].deleteFile();
+        sp->loadFactory(0);
+    }
     std::unique_ptr<juce::AudioProcessorEditor> ed(p->createEditor());
     ed->setSize(1200, 800);
     juce::Timer::callAfterDelay(1200, [] { juce::MessageManager::getInstance()->stopDispatchLoop(); }); juce::MessageManager::getInstance()->runDispatchLoop();

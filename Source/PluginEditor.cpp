@@ -1402,27 +1402,58 @@ void StrataEditor::showPage(int pg)
 
 void StrataEditor::stepPreset(int d)
 {
-    const int n = proc.getNumPrograms();
-    proc.setCurrentProgram((proc.getCurrentProgram() + d + n) % n);
+    proc.stepPreset(d);
     content.repaint();
+}
+
+void StrataEditor::savePresetDialog()
+{
+    auto* w = new AlertWindow("Salva preset", "Dai un nome al tuo preset:", MessageBoxIconType::NoIcon, &content);
+    w->addTextEditor("name", proc.currentPresetName().fromFirstOccurrenceOf(String::fromUTF8("· "), false, false).toLowerCase());
+    w->addButton("salva", 1, KeyPress(KeyPress::returnKey));
+    w->addButton("annulla", 0, KeyPress(KeyPress::escapeKey));
+    w->enterModalState(true, ModalCallbackFunction::create([this, w](int r)
+    {
+        if (r == 1)
+        {
+            const auto name = w->getTextEditorContents("name");
+            if (! proc.saveUserPreset(name))
+                AlertWindow::showMessageBoxAsync(MessageBoxIconType::WarningIcon, "STRATA", "Non sono riuscito a salvare il preset.");
+            content.repaint();
+        }
+    }), true);
 }
 
 void StrataEditor::presetMenu()
 {
-    PopupMenu menu, drums, melo;
-    const auto cats = proc.presetCategories();
-    for (int i = 0; i < proc.getNumPrograms(); ++i)
+    PopupMenu menu, drums, melo, mine;
+    for (int i = 0; i < proc.factoryCount(); ++i)
     {
-        const auto name = proc.getProgramName(i).fromFirstOccurrenceOf(String::fromUTF8("· "), false, false);
-        const bool tick = i == proc.getCurrentProgram();
-        if (cats[i] == "DRUMS") drums.addItem(i + 1, name, true, tick);
-        else if (cats[i] == "MELODIE") melo.addItem(i + 1, name, true, tick);
-        else menu.addItem(i + 1, proc.getProgramName(i), true, tick);
+        const auto cat = proc.factoryCategory(i);
+        const auto name = proc.factoryName(i).fromFirstOccurrenceOf(String::fromUTF8("· "), false, false);
+        if (cat == "DRUMS") drums.addItem(i + 1, name.toLowerCase());
+        else if (cat == "MELODIE") melo.addItem(i + 1, name.toLowerCase());
+        else menu.addItem(i + 1, proc.factoryName(i).toLowerCase());
     }
     menu.addSubMenu("batterie", drums);
     menu.addSubMenu("melodie / synth", melo);
+    const auto user = proc.userPresets();
+    for (int i = 0; i < user.size(); ++i) mine.addItem(1000 + i, user[i].getFileNameWithoutExtension());
+    if (user.isEmpty()) mine.addItem(-1, "(ancora nessuno)", false);
+    menu.addSeparator();
+    menu.addSubMenu("i miei preset", mine);
+    menu.addItem(900, String::fromUTF8("salva come mio preset…"));
+    menu.addItem(901, "apri la cartella dei preset");
     menu.showMenuAsync(PopupMenu::Options().withTargetComponent(&content).withTargetScreenArea(content.localAreaToGlobal(presetArea)),
-                       [this](int r) { if (r > 0) { proc.setCurrentProgram(r - 1); content.repaint(); } });
+                       [this, user](int r)
+                       {
+                           if (r <= 0) return;
+                           if (r == 900) { savePresetDialog(); return; }
+                           if (r == 901) { auto d = StrataProcessor::userPresetFolder(); d.createDirectory(); d.startAsProcess(); return; }
+                           if (r >= 1000) proc.loadUserPreset(user[r - 1000]);
+                           else proc.loadFactory(r - 1);
+                           content.repaint();
+                       });
 }
 
 void StrataEditor::timerCallback()
@@ -1458,7 +1489,7 @@ void StrataEditor::Content::paint(Graphics& g)
     g.setColour(ui::cream); g.fillPath(scrap);
     tile(g, paperGrain(), pr.toNearestInt(), 1.f);
     g.setColour(ui::ink); g.setFont(ui::bold(14.f));
-    const auto name = p.getProgramName(p.getCurrentProgram());
+    const auto name = p.currentPresetName();
     g.drawText(name.toLowerCase(), pr.reduced(10.f, 0).toNearestInt(), Justification::centredLeft, true);
     g.setFont(ui::text(10.f)); g.setColour(ui::ink.withAlpha(0.55f));
     g.drawText(String::fromUTF8("▾"), pr.reduced(10.f, 0).toNearestInt(), Justification::centredRight);

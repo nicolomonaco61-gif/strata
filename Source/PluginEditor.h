@@ -206,6 +206,7 @@ private:
     void showPage(int);
     void stepPreset(int delta);
     void presetMenu();
+    void savePresetDialog();
 
     StrataProcessor& proc;
     StrataLNF lnf;

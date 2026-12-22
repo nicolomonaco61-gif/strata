@@ -47,7 +47,7 @@ jobs:
         run: |
           mkdir -p dist-win
           set +e
-          cmake --build build --config Release --target STRATA_VST3 -- /m /v:minimal > dist-win/build-log.txt 2>&1
+          cmake --build build --config Release --target STRATA_VST3 --parallel 4 > dist-win/build-log.txt 2>&1
           rc=$?
           grep -E "error|STRATA.vst3" dist-win/build-log.txt | head -60
           exit $rc

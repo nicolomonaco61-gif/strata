@@ -274,16 +274,74 @@ const std::vector<Preset>& presets()
 }
 }
 
-int StrataProcessor::getNumPrograms() { return (int) presets().size(); }
-const String StrataProcessor::getProgramName(int i)
+int StrataProcessor::factoryCount() const { return (int) presets().size(); }
+String StrataProcessor::factoryCategory(int i) const { return i >= 0 && i < factoryCount() ? String(presets()[(size_t) i].cat) : String(); }
+String StrataProcessor::factoryName(int i) const
 {
-    if (i < 0 || i >= (int) presets().size()) return {};
+    if (i < 0 || i >= factoryCount()) return {};
     const auto& pr = presets()[(size_t) i];
     return String(pr.cat).isEmpty() ? String(pr.name) : String(pr.cat) + String::fromUTF8(" · ") + pr.name;
 }
-StringArray StrataProcessor::presetNames() const { StringArray a; for (int i = 0; i < (int) presets().size(); ++i) a.add(const_cast<StrataProcessor*>(this)->getProgramName(i)); return a; }
-StringArray StrataProcessor::presetCategories() const { StringArray a; for (auto& pr : presets()) a.add(pr.cat); return a; }
-void StrataProcessor::setCurrentProgram(int i) { if (i >= 0 && i < (int) presets().size()) { currentPreset = i; applyPreset(i); } }
+void StrataProcessor::loadFactory(int i)
+{
+    if (i < 0 || i >= factoryCount()) return;
+    currentIndex = i;
+    applyPreset(i);
+    setPresetName(factoryName(i));
+}
+
+File StrataProcessor::userPresetFolder()
+{
+    return File::getSpecialLocation(File::userDocumentsDirectory).getChildFile("STRATA").getChildFile("Presets");
+}
+Array<File> StrataProcessor::userPresets() const
+{
+    auto files = userPresetFolder().findChildFiles(File::findFiles, false, "*.strata");
+    files.sort();
+    return files;
+}
+bool StrataProcessor::saveUserPreset(const String& rawName)
+{
+    const String name = File::createLegalFileName(rawName.trim());
+    if (name.isEmpty()) return false;
+    auto dir = userPresetFolder();
+    if (! dir.createDirectory()) return false;
+    auto state = apvts.copyState();
+    std::unique_ptr<XmlElement> xml(state.createXml());
+    if (xml == nullptr) return false;
+    xml->setAttribute("strataPresetName", name);
+    const auto f = dir.getChildFile(name + ".strata");
+    if (! xml->writeTo(f)) return false;
+    setPresetName(String::fromUTF8("MIO · ") + name);
+    const auto list = userPresets();
+    currentIndex = factoryCount() + jmax(0, list.indexOf(f));
+    return true;
+}
+bool StrataProcessor::loadUserPreset(const File& f)
+{
+    auto xml = XmlDocument::parse(f);
+    if (xml == nullptr || ! xml->hasTagName(apvts.state.getType())) return false;
+    // set every parameter explicitly (replaceState can miss values that were not flushed yet)
+    for (auto* child : xml->getChildWithTagNameIterator("PARAM"))
+    {
+        const auto id = child->getStringAttribute("id");
+        if (id == ids::quality || id == ids::mix || id == ids::out || id == "delta") continue;
+        if (auto* prm = apvts.getParameter(id))
+            prm->setValueNotifyingHost(prm->convertTo0to1((float) child->getDoubleAttribute("value")));
+    }
+    setPresetName(String::fromUTF8("MIO · ") + f.getFileNameWithoutExtension());
+    const auto list = userPresets();
+    currentIndex = factoryCount() + jmax(0, list.indexOf(f));
+    return true;
+}
+void StrataProcessor::stepPreset(int d)
+{
+    const auto list = userPresets();
+    const int n = factoryCount() + list.size();
+    const int i = ((currentIndex + d) % n + n) % n;
+    if (i < factoryCount()) loadFactory(i);
+    else loadUserPreset(list[i - factoryCount()]);
+}
 
 void StrataProcessor::applyPreset(int index)
 {
@@ -336,7 +394,8 @@ void StrataProcessor::randomizeDadi()
 void StrataProcessor::getStateInformation(MemoryBlock& dest)
 {
     auto state = apvts.copyState();
-    state.setProperty("preset", currentPreset, nullptr);
+    state.setProperty("presetName", currentPresetName(), nullptr);
+    state.setProperty("presetIndex", currentIndex, nullptr);
     String locks; for (auto& l : dadiLocks) locks << (l.load() ? "1" : "0");
     state.setProperty("dadiLocks", locks, nullptr);
     if (auto xml = state.createXml()) copyXmlToBinary(*xml, dest);
@@ -348,7 +407,9 @@ void StrataProcessor::setStateInformation(const void* data, int size)
         if (xml->hasTagName(apvts.state.getType()))
         {
             auto vt = ValueTree::fromXml(*xml);
-            currentPreset = (int) vt.getProperty("preset", 0);
+            setPresetName(vt.getProperty("presetName", "INIT / TRASPARENTE").toString());
+            currentIndex = (int) vt.getProperty("presetIndex", 0);
+            vt.removeProperty("presetName", nullptr); vt.removeProperty("presetIndex", nullptr); vt.removeProperty("preset", nullptr);
             const String locks = vt.getProperty("dadiLocks", "").toString();
             for (int i = 0; i < 16; ++i) dadiLocks[(size_t) i] = locks.length() > i && locks[i] == '1';
             apvts.replaceState(vt);
