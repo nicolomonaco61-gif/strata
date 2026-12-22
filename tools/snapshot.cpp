@@ -43,6 +43,34 @@ int main(int argc, char** argv)
     std::unique_ptr<juce::AudioProcessorEditor> ed(p->createEditor());
     ed->setSize(1200, 800);
     juce::Timer::callAfterDelay(1200, [] { juce::MessageManager::getInstance()->stopDispatchLoop(); }); juce::MessageManager::getInstance()->runDispatchLoop();
+    // BENCH: cost of full repaints per page
+    {
+        std::function<void(juce::Component*, bool)> show = [&](juce::Component* c, bool matter) {
+            if (dynamic_cast<TimePage*>(c)) c->setVisible(! matter);
+            if (dynamic_cast<MatterPage*>(c)) c->setVisible(matter);
+            for (auto* ch : c->getChildren()) show(ch, matter); };
+        for (int pg = 0; pg < 2; ++pg)
+        {
+            show(ed.get(), pg == 1);
+            auto t0 = juce::Time::getMillisecondCounterHiRes();
+            for (int k = 0; k < 10; ++k) ed->createComponentSnapshot(ed->getLocalBounds(), true, 1.0f);
+            std::printf("BENCH page %d full repaint: %.1f ms\n", pg, (juce::Time::getMillisecondCounterHiRes() - t0) / 10.0);
+        }
+        show(ed.get(), false);
+        // BENCH2: per component
+        std::function<void(juce::Component*, int)> walk = [&](juce::Component* c, int depth) {
+            if (c->isVisible() && c->getWidth() > 0 && depth <= 4) {
+                auto t0 = juce::Time::getMillisecondCounterHiRes();
+                for (int k = 0; k < 5; ++k) c->createComponentSnapshot(c->getLocalBounds(), true, 1.0f);
+                const double ms = (juce::Time::getMillisecondCounterHiRes() - t0) / 5.0;
+                if (ms > 1.5) std::printf("BENCH2 %*s%s %dx%d: %.1f ms\n", depth * 2, "", typeid(*c).name(), c->getWidth(), c->getHeight(), ms);
+            }
+            for (auto* ch : c->getChildren()) walk(ch, depth + 1); };
+        walk(ed.get(), 0);
+        show(ed.get(), true);
+        walk(ed.get(), 0);
+        show(ed.get(), false);
+    }
     for (int pg = 0; pg < 2; ++pg)
     {
         if (pg == 1) { // click MATTER tab

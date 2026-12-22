@@ -267,9 +267,17 @@ Image inkText(const String& text, const Font& font, int w, int h, Colour col, in
 void drawInk(Graphics& g, const String& text, const Font& font, Rectangle<int> r, Colour col, int style,
              Justification just = Justification::centredLeft, float opacity = 1.f)
 {
-    auto im = inkText(text, font, r.getWidth(), r.getHeight(), col, style, just);
+    static std::map<String, Image> scaled;
+    const String key = text + "|" + String(font.getHeight()) + "|" + font.getTypefaceName() + "|" + String(r.getWidth()) + "x" + String(r.getHeight())
+                     + "|" + col.toString() + "|" + String(style) + "|" + String(just.getFlags());
+    auto it = scaled.find(key);
+    if (it == scaled.end())
+    {
+        auto big = inkText(text, font, r.getWidth(), r.getHeight(), col, style, just);
+        it = scaled.emplace(key, big.rescaled(jmax(1, r.getWidth()), jmax(1, r.getHeight()), Graphics::highResamplingQuality)).first;
+    }
     g.setOpacity(opacity);
-    g.drawImage(im, r.toFloat(), RectanglePlacement::stretchToFit);
+    g.drawImageAt(it->second, r.getX(), r.getY());
     g.setOpacity(1.f);
 }
 
@@ -462,7 +470,7 @@ void StrataLNF::drawLinearSlider(Graphics& g, int x, int y, int w, int h, float 
     auto fill = box.reduced(4.f).withTop(pos);
     if (fill.getHeight() > 2)
     {
-        const float ph = (float) (double) s.getProperties().getWithDefault("phase", 0.0);
+        const float ph = 0.f; ignoreUnused(s);
         const float fx0 = box.getX() / 40.f;
         halftone(g, fill, 5.f, [=](float fx, float fy) {
             const float l = liquid(fx0 + fx * 1.2f, fy * 3.0f + ph);
@@ -600,6 +608,7 @@ void SpectrumView::tick()
 
 void SpectrumView::paint(Graphics& g)
 {
+    g.setImageResamplingQuality(Graphics::lowResamplingQuality);
     plot = getLocalBounds().toFloat().withTrimmedBottom(24.f);
     float xs[4]; sortedX(xs);
     const float edges[6] = { plot.getX(), freqToX(xs[0]), freqToX(xs[1]), freqToX(xs[2]), freqToX(xs[3]), plot.getRight() };
@@ -658,18 +667,21 @@ void SpectrumView::paint(Graphics& g)
     g.drawImageAt(stip, (int) plot.getX(), (int) plot.getY());
 
     // rainbow ribbon riding the contour
-    for (int layer = 0; layer < 2; ++layer)
+    {
+        Path base;
+        for (int x = 0; x < W; x += 6)
+        {
+            const float yy = plot.getY() + top[(size_t) x] - 13.f;
+            if (x == 0) base.startNewSubPath(plot.getX() + x, yy); else base.lineTo(plot.getX() + x, yy);
+        }
+        g.setColour(ui::orange.withAlpha(0.10f));
+        g.strokePath(base, PathStrokeType(14.f, PathStrokeType::curved, PathStrokeType::rounded));
         for (int i = 0; i < 6; ++i)
         {
-            Path p;
-            for (int x = 0; x < W; x += 4)
-            {
-                const float yy = plot.getY() + top[(size_t) x] - 8.f - i * 2.2f;
-                if (x == 0) p.startNewSubPath(plot.getX() + x, yy); else p.lineTo(plot.getX() + x, yy);
-            }
-            g.setColour(ui::prism(i / 5.f).withAlpha(layer == 0 ? 0.10f : 0.85f));
-            g.strokePath(p, PathStrokeType(layer == 0 ? 10.f : 1.6f, PathStrokeType::curved, PathStrokeType::rounded));
+            g.setColour(ui::prism(i / 5.f).withAlpha(0.85f));
+            g.strokePath(base, PathStrokeType(1.6f), AffineTransform::translation(0.f, 5.f - i * 2.2f));
         }
+    }
 
     // dividers: shaky hairlines + eclipse handle + Hz
     for (int i = 1; i <= 4; ++i)
@@ -679,7 +691,16 @@ void SpectrumView::paint(Graphics& g)
         for (float y = plot.getY(); y < plot.getBottom(); y += 9.f) l.lineTo(x + (hash2(i, (int) y) - 0.5f) * 2.4f, y);
         g.setColour(ui::cream.withAlpha(0.45f)); g.strokePath(l, PathStrokeType(1.f));
         const auto hc = Point<float>(x, plot.getY() + plot.getHeight() * 0.55f);
-        drawEclipse(g, Rectangle<float>(hc.x - 15, hc.y - 15, 30, 30), 1.f, false, dragging == i - 1);
+        static Image handle[2];
+        const int hi = dragging == i - 1 ? 1 : 0;
+        if (! handle[hi].isValid())
+        {
+            handle[hi] = Image(Image::ARGB, 30, 30, true);
+            Graphics hg(handle[hi]);
+            drawEclipse(hg, Rectangle<float>(0, 0, 30, 30), 1.f, false, hi == 1);
+        }
+        g.setOpacity(1.f);
+        g.drawImageAt(handle[hi], (int) hc.x - 15, (int) hc.y - 15);
         g.setColour(ui::cream); g.setFont(ui::bold(13.f));
         g.drawText(hzLabel(xs[i - 1]) + " Hz", (int) x + 18, (int) hc.y - 9, 80, 18, Justification::centredLeft);
     }
@@ -932,7 +953,7 @@ void TimePage::resized()
     {
         auto* c = columns[b];
         c->setBounds(24 + b * (w + 5), 338, w, 300);
-        c->setTransform(AffineTransform::rotation(degreesToRadians(angles[b]), (float) c->getBounds().getCentreX(), (float) c->getBounds().getCentreY()));
+        ignoreUnused(angles);
     }
 }
 
@@ -950,6 +971,7 @@ Card::Card(StrataProcessor& p, const String& t, const String& l, const String& o
     onBtn.onClick = [this] { repaint(); };
     addAndMakeVisible(onBtn);
     onAtt = std::make_unique<AudioProcessorValueTreeState::ButtonAttachment>(p.apvts, on, onBtn);
+    setBufferedToImage(true);   // rotated paper is drawn once and reused
 }
 bool Card::isOn() const { return proc.apvts.getRawParameterValue(onId)->load() > 0.5f; }
 void Card::setChoice(const String& id, int v) { if (auto* prm = proc.apvts.getParameter(id)) prm->setValueNotifyingHost(prm->convertTo0to1((float) v)); repaint(); }
@@ -1302,9 +1324,20 @@ void MatterPage::resized()
 
 void MatterPage::tick()
 {
-    for (int i = 0; i < 3; ++i) faders[i].getProperties().set("phase", (double) (Time::getMillisecondCounter() % 100000) * 0.0004);
-    for (auto& f : faders) f.repaint();
-    for (auto* c : cards) c->repaint();
+    // repaint the paper cards only when something they show has changed
+    auto v = [this](const char* id) { return proc.apvts.getRawParameterValue(id)->load(); };
+    int64 h = 0;
+    for (auto id : { "intona_on", "intona_root", "intona_chord", "intona_str", "intona_oct", "mirror_on", "mirror_pivot", "mirror_mix",
+                     "casc_on", "casc_ms", "casc_fb", "casc_mix", "casc_dir", "dadi_on", "dadi_rate", "dadi_chaos",
+                     "suona_on", "suona_mix", "suona_hits", "suona_bands" })
+        h = h * 31 + (int64) (v(id) * 10);
+    for (int i = 0; i < 16; ++i) h = h * 31 + (int64) v(("dadi_s" + String(i + 1)).toRawUTF8()) + (proc.dadiLocks[(size_t) i].load() ? 7 : 0);
+    if (h != lastHash) { lastHash = h; for (auto* c : cards) c->repaint(); }
+    const int step = proc.dadiStep.load();
+    if (step != lastStep && v("dadi_on") > 0.5f) { lastStep = step; cards[3]->repaint(); }
+    const float lvl = 20.f * std::log10(proc.sidechainLevel.load() + 1e-6f);
+    const bool con = proc.sidechainConnected.load();
+    if (con != lastCon || std::abs(lvl - lastLvl) > 2.f) { lastCon = con; lastLvl = lvl; cards[4]->repaint(); }
 }
 
 void MatterPage::paint(Graphics& g)
@@ -1398,7 +1431,7 @@ StrataEditor::StrataEditor(StrataProcessor& p)
     setResizeLimits(600, 400, 1800, 1200);
     getConstrainer()->setFixedAspectRatio(1.5);
     setSize(1080, 720);
-    startTimerHz(30);
+    startTimerHz(25);
 }
 
 StrataEditor::~StrataEditor() { stopTimer(); setLookAndFeel(nullptr); }
@@ -1476,9 +1509,18 @@ void StrataEditor::timerCallback()
     const int q = (int) proc.apvts.getRawParameterValue(ids::quality)->load();
     for (int i = 0; i < 3; ++i) quality[i].setToggleState(i == q, dontSendNotification);
     if (page == 0) timePage.tick(); else matterPage.tick();
-    cycle->repaint();
-    content.repaint(presetArea.expanded(4, 24));
-    content.repaint(0, 744, 900, 56);
+    // header / footer text: repaint only when it changes
+    auto db = [this](const char* id) { return (int) (proc.apvts.getRawParameterValue(id)->load() * 10); };
+    const String state = proc.currentPresetName() + "|" + String(proc.latencySamples.load()) + "|" + String((int) proc.hostBpm.load())
+                       + "|" + String(db(ids::gT)) + String(db(ids::gN)) + String(db(ids::gX)) + String((int) proc.apvts.getRawParameterValue(ids::transDry)->load())
+                       + "|" + String((int) proc.apvts.getRawParameterValue(ids::cycle)->load());
+    if (state != lastHeader)
+    {
+        lastHeader = state;
+        cycle->repaint();
+        content.repaint(presetArea.expanded(4, 24));
+        content.repaint(0, 744, 900, 56);
+    }
 }
 
 void StrataEditor::Content::mouseUp(const MouseEvent& e)
@@ -1489,6 +1531,7 @@ void StrataEditor::Content::mouseUp(const MouseEvent& e)
 void StrataEditor::Content::paint(Graphics& g)
 {
     auto& p = ed.proc;
+    g.setImageResamplingQuality(Graphics::lowResamplingQuality);
     g.setOpacity(1.f);
     g.drawImageAt(backgroundImage(), 0, 0);
 

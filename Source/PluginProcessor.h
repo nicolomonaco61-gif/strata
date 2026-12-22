@@ -71,7 +71,7 @@ private:
     void applyPreset(int index);
 
     std::array<strata::ChannelEngine, 2> engines;
-    juce::AudioBuffer<float> dryDelay;
+    juce::AudioBuffer<float> dryDelay, dryOut;
     int dryWrite = 0;
     double sr = 44100.0;
     int maxBlock = 512;

@@ -184,6 +184,7 @@ private:
     juce::TextButton dryBtn { "transienti dry" };
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> dryAtt;
     juce::OwnedArray<Card> cards;
+    juce::int64 lastHash = 0; int lastStep = -1; bool lastCon = false; float lastLvl = -200.f;
 };
 
 // ============================================================ editor
@@ -223,6 +224,7 @@ private:
     TimePage timePage;
     MatterPage matterPage;
     int page = 0;
+    juce::String lastHeader;
     juce::Rectangle<int> presetArea { 474, 26, 250, 38 };
     friend class Content;
 };

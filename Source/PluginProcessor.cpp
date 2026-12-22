@@ -63,6 +63,7 @@ void StrataProcessor::rebuildEngines()
 void StrataProcessor::prepareToPlay(double sampleRate, int samplesPerBlock)
 {
     sr = sampleRate; maxBlock = samplesPerBlock;
+    dryOut.setSize(2, jmax(1, samplesPerBlock) * 2);
     hostSampleRate = sampleRate;
     rebuildEngines();
     mixSm.reset(sampleRate, 0.05); mixSm.setCurrentAndTargetValue(p.mix->load() / 100.f);
@@ -162,7 +163,7 @@ void StrataProcessor::processBlock(AudioBuffer<float>& buffer, MidiBuffer&)
 
     // ---- keep dry copy (latency aligned)
     const int dlen = dryDelay.getNumSamples();
-    AudioBuffer<float> dryOut(nch, n);
+    if (dryOut.getNumChannels() < nch || dryOut.getNumSamples() < n) dryOut.setSize(2, n, false, false, true);
     for (int c = 0; c < nch; ++c)
     {
         auto* in = mainBuf.getReadPointer(c);
