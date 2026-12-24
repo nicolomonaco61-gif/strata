@@ -187,6 +187,9 @@ private:
     juce::int64 lastHash = 0; int lastStep = -1; bool lastCon = false; float lastLvl = -200.f;
 };
 
+// cached fonts/images live only while an editor is open (see Assets in the .cpp)
+namespace strata_assets { void ensure(); void release(); bool allocated(); }
+
 // ============================================================ editor
 class StrataEditor : public juce::AudioProcessorEditor, private juce::Timer
 {
@@ -211,6 +214,9 @@ private:
     void savePresetDialog();
 
     StrataProcessor& proc;
+    // first member built, last destroyed: creates the shared fonts/images before any
+    // child uses them, and frees them after every child is gone (never at DLL unload)
+    struct AssetsGuard { AssetsGuard() { strata_assets::ensure(); } ~AssetsGuard() { strata_assets::release(); } } assetsGuard;
     StrataLNF lnf;
     Content content { *this };
     juce::TooltipWindow tips { &content, 600 };

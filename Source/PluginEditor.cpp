@@ -11,10 +11,37 @@ using namespace juce;
 namespace
 {
 Typeface::Ptr tf(const char* data, int size) { return Typeface::createSystemTypefaceFor(data, (size_t) size); }
-Typeface::Ptr tfDisp()   { static auto t = tf(BinaryData::DispBlack_ttf, BinaryData::DispBlack_ttfSize); return t; }
-Typeface::Ptr tfItalic() { static auto t = tf(BinaryData::DispItalic_ttf, BinaryData::DispItalic_ttfSize); return t; }
-Typeface::Ptr tfBold()   { static auto t = tf(BinaryData::TightBold_ttf, BinaryData::TightBold_ttfSize); return t; }
-Typeface::Ptr tfText()   { static auto t = tf(BinaryData::TextMed_ttf, BinaryData::TextMed_ttfSize); return t; }
+
+// All cached JUCE objects (fonts, generated images, memo caches) live here and are
+// owned by the open editor(s) — created when the first editor opens, freed when the
+// last one closes (ensureAssets / releaseAssets). They must NEVER be function-local
+// statics: a Windows host unloads the plugin DLL when the last instance is removed,
+// and destroying JUCE objects at DLL-unload time (after JUCE's own singletons are
+// gone) crashed the project. macOS keeps the bundle loaded, so it never showed there.
+struct Assets
+{
+    Typeface::Ptr disp   { tf(BinaryData::DispBlack_ttf, BinaryData::DispBlack_ttfSize) };
+    Typeface::Ptr italic { tf(BinaryData::DispItalic_ttf, BinaryData::DispItalic_ttfSize) };
+    Typeface::Ptr bold   { tf(BinaryData::TightBold_ttf, BinaryData::TightBold_ttfSize) };
+    Typeface::Ptr text   { tf(BinaryData::TextMed_ttf, BinaryData::TextMed_ttfSize) };
+    Image background, paperGrainImg, darkGrainImg, specHandle[2];
+    std::map<String, Image> ink, scaled;
+};
+std::unique_ptr<Assets> gAssets;
+int gAssetUsers = 0;
+Assets& assets() { jassert(gAssets != nullptr); return *gAssets; }
+
+Typeface::Ptr tfDisp()   { return assets().disp; }
+Typeface::Ptr tfItalic() { return assets().italic; }
+Typeface::Ptr tfBold()   { return assets().bold; }
+Typeface::Ptr tfText()   { return assets().text; }
+}
+
+namespace strata_assets
+{
+void ensure()  { if (gAssetUsers++ == 0) gAssets = std::make_unique<Assets>(); }
+void release() { if (gAssetUsers > 0 && --gAssetUsers == 0) gAssets.reset(); }
+bool allocated() { return gAssets != nullptr; }
 }
 
 Font ui::display(float h) { return Font(FontOptions(tfDisp()).withHeight(h)); }
@@ -94,7 +121,9 @@ void rainbowArc(Graphics& g, Point<float> c, float r, float a0, float a1, float 
 // full window: grain, violet + flame glows, liquid chrome halftone, rainbow arc
 const Image& backgroundImage()
 {
-    static Image img = []
+    auto& A = assets();
+    if (A.background.isValid()) return A.background;
+    A.background = []
     {
         const int W = 1200, H = 800;
         Image im(Image::ARGB, W, H, true);
@@ -149,13 +178,15 @@ const Image& backgroundImage()
         rainbowArc(gr, { -200.f, -120.f }, 330.f, 1.7f, 2.9f, 3.f, 0.35f);
         return im;
     }();
-    return img;
+    return A.background;
 }
 
 // dark speckles for paper
 const Image& paperGrain()
 {
-    static Image img = []
+    auto& A = assets();
+    if (A.paperGrainImg.isValid()) return A.paperGrainImg;
+    A.paperGrainImg = []
     {
         Image im(Image::ARGB, 256, 256, true);
         Image::BitmapData bd(im, Image::BitmapData::writeOnly);
@@ -170,13 +201,15 @@ const Image& paperGrain()
             }
         return im;
     }();
-    return img;
+    return A.paperGrainImg;
 }
 
 // light speckles for dark surfaces
 const Image& darkGrain()
 {
-    static Image img = []
+    auto& A = assets();
+    if (A.darkGrainImg.isValid()) return A.darkGrainImg;
+    A.darkGrainImg = []
     {
         Image im(Image::ARGB, 256, 256, true);
         Image::BitmapData bd(im, Image::BitmapData::writeOnly);
@@ -189,7 +222,7 @@ const Image& darkGrain()
             }
         return im;
     }();
-    return img;
+    return A.darkGrainImg;
 }
 
 void tile(Graphics& g, const Image& im, Rectangle<int> r, float opacity)
@@ -206,7 +239,7 @@ void tile(Graphics& g, const Image& im, Rectangle<int> r, float opacity)
 // style 0: ink bleed (photocopied letters), style 1: halftone blur ("USER" poster)
 Image inkText(const String& text, const Font& font, int w, int h, Colour col, int style, Justification just = Justification::centredLeft)
 {
-    static std::map<String, Image> cache;
+    auto& cache = assets().ink;
     const String key = text + "|" + String(font.getHeight()) + "|" + font.getTypefaceName() + "|" + String(w) + "x" + String(h)
                      + "|" + col.toString() + "|" + String(style) + "|" + String(just.getFlags());
     if (auto it = cache.find(key); it != cache.end()) return it->second;
@@ -267,7 +300,7 @@ Image inkText(const String& text, const Font& font, int w, int h, Colour col, in
 void drawInk(Graphics& g, const String& text, const Font& font, Rectangle<int> r, Colour col, int style,
              Justification just = Justification::centredLeft, float opacity = 1.f)
 {
-    static std::map<String, Image> scaled;
+    auto& scaled = assets().scaled;
     const String key = text + "|" + String(font.getHeight()) + "|" + font.getTypefaceName() + "|" + String(r.getWidth()) + "x" + String(r.getHeight())
                      + "|" + col.toString() + "|" + String(style) + "|" + String(just.getFlags());
     auto it = scaled.find(key);
@@ -691,7 +724,7 @@ void SpectrumView::paint(Graphics& g)
         for (float y = plot.getY(); y < plot.getBottom(); y += 9.f) l.lineTo(x + (hash2(i, (int) y) - 0.5f) * 2.4f, y);
         g.setColour(ui::cream.withAlpha(0.45f)); g.strokePath(l, PathStrokeType(1.f));
         const auto hc = Point<float>(x, plot.getY() + plot.getHeight() * 0.55f);
-        static Image handle[2];
+        auto* handle = assets().specHandle;
         const int hi = dragging == i - 1 ? 1 : 0;
         if (! handle[hi].isValid())
         {
