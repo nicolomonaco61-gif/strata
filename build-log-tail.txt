@@ -1,0 +1,103 @@
+MSBuild version 18.13.1-1.26561.2+ed0dd0e9b for .NET Framework
+
+  Checking File Globs
+  1>Checking Build System
+  Generating STRATA_artefacts/JuceLibraryCode/STRATA_resources.rc
+  Building Custom Rule D:/a/strata/strata/CMakeLists.txt
+  STRATA_rc_lib.vcxproj -> D:\a\strata\strata\build\STRATA_rc_lib.dir\Release\STRATA_rc_lib.lib
+  Generating juce_binarydata_StrataData/JuceLibraryCode/BinaryData1.cpp, juce_binarydata_StrataData/JuceLibraryCode/BinaryData2.cpp, juce_binarydata_StrataData/JuceLibraryCode/BinaryData3.cpp, juce_binarydata_StrataData/JuceLibraryCode/BinaryData4.cpp, juce_binarydata_StrataData/JuceLibraryCode/BinaryData.h
+  Building Custom Rule D:/a/strata/strata/CMakeLists.txt
+  BinaryData1.cpp
+  Building Custom Rule D:/a/strata/strata/CMakeLists.txt
+  juce_VST3ManifestHelper.cpp
+  BinaryData2.cpp
+  BinaryData3.cpp
+  BinaryData4.cpp
+  Generating Code...
+  StrataData.vcxproj -> D:\a\strata\strata\build\Release\StrataData.lib
+  Building Custom Rule D:/a/strata/strata/CMakeLists.txt
+  PluginProcessor.cpp
+  PluginEditor.cpp
+  juce_audio_processors.cpp
+  juce_audio_processors_ara.cpp
+  juce_audio_processors_lv2_libs.cpp
+  juce_gui_extra.cpp
+D:\a\strata\strata\Source\PluginEditor.cpp(522,50): warning C4996: 'juce::Font::getStringWidthFloat': Use GlyphArrangement or TextLayout to compute text layouts [D:\a\strata\strata\build\STRATA.vcxproj]
+D:\a\strata\strata\Source\PluginEditor.cpp(523,54): warning C4996: 'juce::Font::getStringWidthFloat': Use GlyphArrangement or TextLayout to compute text layouts [D:\a\strata\strata\build\STRATA.vcxproj]
+D:\a\strata\strata\Source\PluginEditor.cpp(872,37): warning C4244: '=': conversion from 'float' to 'juce::int64', possible loss of data [D:\a\strata\strata\build\STRATA.vcxproj]
+D:\a\strata\strata\Source\PluginEditor.cpp(1032,44): warning C4996: 'juce::Font::getStringWidthFloat': Use GlyphArrangement or TextLayout to compute text layouts [D:\a\strata\strata\build\STRATA.vcxproj]
+C:\Program Files\Microsoft Visual Studio\18\Enterprise\VC\Tools\MSVC\14.52.37025\include\utility(277,54): warning C4244: 'initializing': conversion from '_Ty' to '_Ty2', possible loss of data [D:\a\strata\strata\build\STRATA.vcxproj]
+C:\Program Files\Microsoft Visual Studio\18\Enterprise\VC\Tools\MSVC\14.52.37025\include\utility(277,54): warning C4244:         with [D:\a\strata\strata\build\STRATA.vcxproj]
+C:\Program Files\Microsoft Visual Studio\18\Enterprise\VC\Tools\MSVC\14.52.37025\include\utility(277,54): warning C4244:         [ [D:\a\strata\strata\build\STRATA.vcxproj]
+C:\Program Files\Microsoft Visual Studio\18\Enterprise\VC\Tools\MSVC\14.52.37025\include\utility(277,54): warning C4244:             _Ty=int [D:\a\strata\strata\build\STRATA.vcxproj]
+C:\Program Files\Microsoft Visual Studio\18\Enterprise\VC\Tools\MSVC\14.52.37025\include\utility(277,54): warning C4244:         ] [D:\a\strata\strata\build\STRATA.vcxproj]
+C:\Program Files\Microsoft Visual Studio\18\Enterprise\VC\Tools\MSVC\14.52.37025\include\utility(277,54): warning C4244:         and [D:\a\strata\strata\build\STRATA.vcxproj]
+C:\Program Files\Microsoft Visual Studio\18\Enterprise\VC\Tools\MSVC\14.52.37025\include\utility(277,54): warning C4244:         [ [D:\a\strata\strata\build\STRATA.vcxproj]
+C:\Program Files\Microsoft Visual Studio\18\Enterprise\VC\Tools\MSVC\14.52.37025\include\utility(277,54): warning C4244:             _Ty2=float [D:\a\strata\strata\build\STRATA.vcxproj]
+C:\Program Files\Microsoft Visual Studio\18\Enterprise\VC\Tools\MSVC\14.52.37025\include\utility(277,54): warning C4244:         ] [D:\a\strata\strata\build\STRATA.vcxproj]
+  (compiling source file '../Source/PluginProcessor.cpp')
+      C:\Program Files\Microsoft Visual Studio\18\Enterprise\VC\Tools\MSVC\14.52.37025\include\utility(277,54):
+      the template instantiation context (the oldest one first) is
+          D:\a\strata\strata\Source\PluginProcessor.cpp(234,58):
+          see reference to function template instantiation or specialization 'std::pair<juce::String,float>::pair<const char(&)[10],int,0>(_Other1,_Other2 &&) noexcept(false)' being compiled
+          with
+          [
+              _Other1=const char (&)[10],
+              _Other2=int
+          ]
+              D:\a\strata\strata\Source\PluginProcessor.cpp(231,42):
+              see the first reference to 'std::pair<juce::String,float>::pair' in '`anonymous-namespace'::presets'
+  
+C:\Program Files\Microsoft Visual Studio\18\Enterprise\VC\Tools\MSVC\14.52.37025\include\utility(277,54): warning C4244: 'initializing': conversion from '_Ty' to '_Ty2', possible loss of data [D:\a\strata\strata\build\STRATA.vcxproj]
+C:\Program Files\Microsoft Visual Studio\18\Enterprise\VC\Tools\MSVC\14.52.37025\include\utility(277,54): warning C4244:         with [D:\a\strata\strata\build\STRATA.vcxproj]
+C:\Program Files\Microsoft Visual Studio\18\Enterprise\VC\Tools\MSVC\14.52.37025\include\utility(277,54): warning C4244:         [ [D:\a\strata\strata\build\STRATA.vcxproj]
+C:\Program Files\Microsoft Visual Studio\18\Enterprise\VC\Tools\MSVC\14.52.37025\include\utility(277,54): warning C4244:             _Ty=`anonymous-namespace'::<unnamed-enum-SPD> [D:\a\strata\strata\build\STRATA.vcxproj]
+C:\Program Files\Microsoft Visual Studio\18\Enterprise\VC\Tools\MSVC\14.52.37025\include\utility(277,54): warning C4244:         ] [D:\a\strata\strata\build\STRATA.vcxproj]
+C:\Program Files\Microsoft Visual Studio\18\Enterprise\VC\Tools\MSVC\14.52.37025\include\utility(277,54): warning C4244:         and [D:\a\strata\strata\build\STRATA.vcxproj]
+C:\Program Files\Microsoft Visual Studio\18\Enterprise\VC\Tools\MSVC\14.52.37025\include\utility(277,54): warning C4244:         [ [D:\a\strata\strata\build\STRATA.vcxproj]
+C:\Program Files\Microsoft Visual Studio\18\Enterprise\VC\Tools\MSVC\14.52.37025\include\utility(277,54): warning C4244:             _Ty2=float [D:\a\strata\strata\build\STRATA.vcxproj]
+C:\Program Files\Microsoft Visual Studio\18\Enterprise\VC\Tools\MSVC\14.52.37025\include\utility(277,54): warning C4244:         ] [D:\a\strata\strata\build\STRATA.vcxproj]
+  (compiling source file '../Source/PluginProcessor.cpp')
+      C:\Program Files\Microsoft Visual Studio\18\Enterprise\VC\Tools\MSVC\14.52.37025\include\utility(277,54):
+      the template instantiation context (the oldest one first) is
+          D:\a\strata\strata\Source\PluginProcessor.cpp(239,13):
+          see reference to function template instantiation or specialization 'std::pair<juce::String,float>::pair<const char(&)[8],`anonymous-namespace'::<unnamed-enum-SPD>,0>(_Other1,_Other2 &&) noexcept(false)' being compiled
+          with
+          [
+              _Other1=const char (&)[8],
+              _Other2=`anonymous-namespace'::<unnamed-enum-SPD>
+          ]
+              D:\a\strata\strata\Source\PluginProcessor.cpp(231,42):
+              see the first reference to 'std::pair<juce::String,float>::pair' in '`anonymous-namespace'::presets'
+  
+  juce_gui_basics.cpp
+  juce_vst3_helper.vcxproj -> D:\a\strata\strata\build\Release\juce_vst3_helper.exe
+  juce_graphics.cpp
+  juce_graphics_Harfbuzz.cpp
+  juce_events.cpp
+D:\a\strata\strata\JUCE\modules\juce_gui_basics\juce_gui_basics.cpp(61): warning : This version of JUCE does not use the splash screen, the flag JUCE_DISPLAY_SPLASH_SCREEN is ignored [D:\a\strata\strata\build\STRATA.vcxproj]
+  juce_core.cpp
+  juce_core_CompilationTime.cpp
+  juce_data_structures.cpp
+  juce_audio_basics.cpp
+  juce_audio_utils.cpp
+  juce_audio_formats.cpp
+  juce_audio_devices.cpp
+  juce_dsp.cpp
+  juce_graphics_Sheenbidi.c
+  STRATA.vcxproj -> D:\a\strata\strata\build\STRATA_artefacts\Release\STRATA_SharedCode.lib
+  Building Custom Rule D:/a/strata/strata/CMakeLists.txt
+  juce_audio_plugin_client_AAX.cpp
+  juce_audio_plugin_client_AAX_utils.cpp
+  juce_audio_plugin_client_ARA.cpp
+  juce_audio_plugin_client_LV2.cpp
+  juce_audio_plugin_client_Standalone.cpp
+  juce_audio_plugin_client_Unity.cpp
+  juce_audio_plugin_client_VST2.cpp
+  juce_audio_plugin_client_VST3.cpp
+     Creating library D:/a/strata/strata/build/STRATA_artefacts/Release/VST3/STRATA.lib and object D:/a/strata/strata/build/STRATA_artefacts/Release/VST3/STRATA.exp
+  Generating code
+  Finished generating code
+  STRATA_VST3.vcxproj -> D:\a\strata\strata\build\STRATA_artefacts\Release\VST3\STRATA.vst3\Contents\x86_64-win\STRATA.vst3
+  removing moduleinfo.json
+  creating D:/a/strata/strata/build/STRATA_artefacts/Release/VST3/STRATA.vst3/Contents/Resources/moduleinfo.json

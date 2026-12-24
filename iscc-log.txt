@@ -1,0 +1,60 @@
+ISCC: C:\Program Files (x86)\Inno Setup 6\ISCC.exe
+Inno Setup 6 Command-Line Compiler
+Copyright (C) 1997-2026 Jordan Russell. All rights reserved.
+Portions Copyright (C) 2000-2026 Martijn Laan. All rights reserved.
+Portions Copyright (C) 2001-2004 Alex Yackimoff. All rights reserved.
+https://www.innosetup.com
+
+Compiler engine version: Inno Setup 6.7.1
+Non-commercial use only
+
+Preprocessing
+   Reading file: C:\Program Files (x86)\Inno Setup 6\ISPPBuiltins.iss
+Parsing [Setup] section, line 7
+Parsing [Setup] section, line 8
+Parsing [Setup] section, line 9
+Parsing [Setup] section, line 10
+Parsing [Setup] section, line 11
+Parsing [Setup] section, line 12
+Parsing [Setup] section, line 13
+Parsing [Setup] section, line 14
+Parsing [Setup] section, line 15
+Parsing [Setup] section, line 16
+Parsing [Setup] section, line 17
+Parsing [Setup] section, line 18
+Parsing [Setup] section, line 19
+Parsing [Setup] section, line 20
+Parsing [Setup] section, line 21
+Parsing [Setup] section, line 22
+Parsing [Setup] section, line 23
+Reading file (WizardImageFile)
+Reading file (WizardSmallImageFile)
+Preparing Setup program executable
+   Verification successful
+   Updating icons (Setup.e32)
+   Updating version info (Setup.e32)
+Determining language code pages
+Parsing [Languages] section, line 26
+   Reading file: C:\Program Files (x86)\Inno Setup 6\Languages\Italian.isl
+   Messages in script file
+Reading default messages from Default.isl
+Parsing [Languages] section, line 26
+   Reading file: C:\Program Files (x86)\Inno Setup 6\Languages\Italian.isl
+Parsing [LangOptions], [Messages], and [CustomMessages] sections
+   Messages in script file
+Reading [Code] section
+Parsing [InstallDelete] section, line 30
+Parsing [UninstallDelete] section, line 36
+Parsing [Files] section, line 33
+Creating setup files
+   Verification successful
+   Updating icons (Setup.exe)
+   Compressing: D:\a\strata\strata\packaging\windows\..\..\build\STRATA_artefacts\Release\VST3\STRATA.vst3\Contents\Resources\moduleinfo.json
+   Compressing: D:\a\strata\strata\packaging\windows\..\..\build\STRATA_artefacts\Release\VST3\STRATA.vst3\Contents\x86_64-win\STRATA.vst3
+   Compressing Setup program executable
+   Updating version info (Setup.exe)
+   Updating manifest (Setup.exe)
+
+
+Successful compile (2.453 sec). Resulting Setup program filename is:
+D:\a\strata\strata\dist-win\STRATA-0.3.5-Windows-Setup.exe
